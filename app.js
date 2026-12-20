@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=6';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=7';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -29,14 +29,16 @@ function box(m, label) {
   const inner = m.bye ? team(m.A || m.B, 'w', false, true) + team(null, 'e')
     : team(m.A, m.A ? st(0) : 'e', lv) + team(m.B, m.B ? st(1) : 'e', lv);
   const al = esc(`${label}: ${m.A || 'ожидается'} против ${m.B || 'ожидается'}` + (tb ? `, стол ${tb}` : ''));
-  const tag = lv ? `<div class="tb"><i></i>Стол ${tb}</div>` : '';
+  const qi = !lv && !S.regOpen && m.ready && m.wi == null ? QN.indexOf(m.id) : -1, nx = qi >= 0;
+  const tag = lv ? `<div class="tb"><i></i>Стол ${tb}</div>` : nx ? `<div class="tq" title="Следующие">⏳</div>` : '';
   const mine = my && (m.A === my || m.B === my) ? ' mine' : '';
   return token && m.ready
-    ? `<button class="m${m.wi != null ? ' done' : ''}${lv ? ' live' : ''}${mine}" data-id="${m.id}" aria-label="${al}">${tag}${inner}</button>`
-    : `<div class="m${m.wi != null ? ' done' : ''}${lv ? ' live' : ''}${mine}" aria-label="${al}">${tag}${inner}</div>`;
+    ? `<button class="m${m.wi != null ? ' done' : ''}${lv ? ' live' : ''}${nx ? ' nxt' : ''}${mine}" data-id="${m.id}" aria-label="${al}">${tag}${inner}</button>`
+    : `<div class="m${m.wi != null ? ' done' : ''}${lv ? ' live' : ''}${nx ? ' nxt' : ''}${mine}" aria-label="${al}">${tag}${inner}</div>`;
 }
+let QN = [];
 function render() {
-  M = compute(S);
+  M = compute(S); QN = queue(S, M).slice(0, S.tables.n); // метим только ближайшие: по одному на каждый стол
   $('ttl').textContent = S.title || 'Турнирная сетка';
   document.title = (S.title || 'Турнирная сетка') + ' · The Sweaters';
   let h = '';
