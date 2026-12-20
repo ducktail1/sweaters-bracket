@@ -109,9 +109,9 @@ body[data-hl=a] .m.live{border-color:var(--play);box-shadow:0 0 0 2px var(--play
 
 body[data-hl=a] .tb i{animation:pulse 1.2s infinite}
 /* Вариант B: полосы слева */
-body[data-hl=b] .t.me{box-shadow:inset 5px 0 0 var(--me);outline:2px solid var(--me);outline-offset:-2px;border-radius:4px;color:var(--me);font-weight:700;padding-left:14px}
-body[data-hl=b] .t.play{box-shadow:inset 5px 0 0 var(--play);padding-left:14px}
-body[data-hl=b] .t.me.play{box-shadow:inset 5px 0 0 var(--play),inset 10px 0 0 var(--me);padding-left:19px}
+body[data-hl=b] .t.me{position:relative;color:var(--me);font-weight:700}
+body[data-hl=b] .m.mine:not(.live):not(.nxt){border-color:var(--me);box-shadow:0 0 0 1px var(--me)}
+body[data-hl=b] :is(.m.live,.m.nxt) .t.me::after{content:"";position:absolute;inset:3px;border:2px solid var(--me);border-radius:6px;z-index:2;pointer-events:none}
 body[data-hl=b] .m.live{border-color:var(--play)}
 
 /* Вариант C: свечение */
