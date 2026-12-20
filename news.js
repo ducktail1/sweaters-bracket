@@ -29,13 +29,11 @@ export function news(prev, cur) {
     for (const id of order) {
       const c = C[id], p = P?.[id];
       if (!c.ready || c.wi == null) continue;
-      if (p && p.wi === c.wi && p.a === c.a && p.b === c.b && p.A === c.A && p.B === c.B) continue;
+      if (p && p.wi === c.wi && p.A === c.A && p.B === c.B) continue;
       const fix = p && p.wi != null ? ' (исправлено)' : '';
-      const score = c.a != null && c.b != null ? ` ${c.a}:${c.b} ` : ' — ';
-      let t = `${roundName(id)}${fix}\n${c.wi === 0 ? b(c.A) : esc(c.A)}${score}${c.wi === 1 ? b(c.B) : esc(c.B)}`;
-      if (c.a === c.b && c.a != null) t += `\nПрошли дальше: ${b(c.win)}`;
-      if (id === '4-0') t = `🏆 ${b(c.win)} — победитель турнира!\n\nФинал: ${esc(c.A)}${score}${esc(c.B)}`;
-      else if (id === '3rd') t = `🥉 ${b(c.win)} — третье место\n\n${esc(c.A)}${score}${esc(c.B)}`;
+      let t = `${roundName(id)}${fix}\n${c.wi === 0 ? b(c.A) : esc(c.A)} — ${c.wi === 1 ? b(c.B) : esc(c.B)}\nПобеда: ${b(c.win)}`;
+      if (id === '4-0') t = `🏆 ${b(c.win)} — победитель турнира!\n\nФинал: ${esc(c.A)} — ${esc(c.B)}`;
+      else if (id === '3rd') t = `🥉 ${b(c.win)} — третье место\n\n${esc(c.A)} — ${esc(c.B)}`;
       else {
         const n = C[nextId(id)];
         const opp = n.A === c.win ? n.B : n.A;

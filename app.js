@@ -19,15 +19,15 @@ let S = blank(), M = {}, token = store.get(TK) /* пароль организа�
 // ---------- отрисовка ----------
 const MY = 'sweaters-bracket-my-team';
 let my = store.get(MY) || '';
-function team(name, score, cls, live) {
+function team(name, cls, live, bye) {
   const hl = (q && name && name.toLowerCase().includes(q) ? ' hl' : '') + (my && name === my ? ' me' : '') + (live && name ? ' play' : '');
-  return `<div class="t ${cls}${hl}"><span class="n">${name ? esc(name) : '—'}</span><span class="s">${score == null ? '' : score}</span></div>`;
+  return `<div class="t ${cls}${hl}"><span class="n">${name ? esc(name) : '—'}</span><span class="s">${cls === 'w' && !bye ? '✓' : ''}</span></div>`;
 }
 function box(m, label) {
   const st = i => (m.wi == null ? '' : m.wi === i ? 'w' : 'l');
   const tb = tableOf(S, m.id), lv = !!tb && m.ready && m.wi == null;
-  const inner = m.bye ? team(m.A || m.B, '', 'w') + team(null, '', 'e')
-    : team(m.A, m.a, m.A ? st(0) : 'e', lv) + team(m.B, m.b, m.B ? st(1) : 'e', lv);
+  const inner = m.bye ? team(m.A || m.B, 'w', false, true) + team(null, 'e')
+    : team(m.A, m.A ? st(0) : 'e', lv) + team(m.B, m.B ? st(1) : 'e', lv);
   const al = esc(`${label}: ${m.A || 'ожидается'} против ${m.B || 'ожидается'}` + (tb ? `, стол ${tb}` : ''));
   const tag = lv ? `<div class="tb"><i></i>Стол ${tb}</div>` : '';
   const mine = my && (m.A === my || m.B === my) ? ' mine' : '';
@@ -74,7 +74,7 @@ function render() {
   $('login').hidden = !token;
   $('undo').hidden = !token || !hist.length;
   $('note').textContent = token
-    ? 'Нажмите на матч, чтобы вписать счёт. Победитель проходит дальше сам. При ничьей отметьте, кто прошёл. Зрители увидят изменение примерно через минуту.'
+    ? 'Нажмите на матч и выберите победителя, он пройдёт дальше сам. Зрители увидят изменение примерно через 20 секунд.'
     : 'Сетка обновляется сама каждые 20 секунд.';
   status();
 }
@@ -177,32 +177,25 @@ $('rounds').addEventListener('click', e => {
   const b = e.target.closest('button.m'); if (!b || !token || busy) return;
   cur = M[b.dataset.id]; if (!cur) return;
   $('mTitle').textContent = roundName(cur.id);
-  for (const [i, v] of [['lA', cur.A], ['lB', cur.B], ['pA', cur.A], ['pB', cur.B]]) $(i).textContent = v;
-  $('sA').value = cur.a ?? ''; $('sB').value = cur.b ?? '';
-  const w = S.res[cur.id]?.w;
-  (w === 0 ? $('w0') : w === 1 ? $('w1') : $('wAuto')).checked = true;
+  $('pA').textContent = cur.A; $('pB').textContent = cur.B;
+  $('w0').classList.toggle('on', cur.wi === 0); $('w1').classList.toggle('on', cur.wi === 1);
+  $('mClear').hidden = cur.wi == null;
   $('err').textContent = '';
-  $('dlgM').showModal(); $('sA').focus(); $('sA').select();
+  $('dlgM').showModal(); $('w0').focus();
 });
 $('mCancel').onclick = () => $('dlgM').close();
-const num = v => (v === '' || isNaN(+v) ? null : Math.max(0, Math.floor(+v)));
 async function saveMatch(val) {
   const m = cur;
-  $('mSave').disabled = true;
-  // Сохраняем по составу команд: если сетка у кого-то уже поменялась, не пишем счёт в чужой матч.
+  for (const b of ['w0', 'w1', 'mClear']) $(b).disabled = true;
+  // Сохраняем по составу команд: если сетка у кого-то уже поменялась, не пишем результат в чужой матч.
   const ok = await commit({ type: 'result', id: m.id, A: m.A, B: m.B, val });
-  $('mSave').disabled = false;
+  for (const b of ['w0', 'w1', 'mClear']) $(b).disabled = false;
   if (ok) $('dlgM').close(); else $('err').textContent = $('stText').textContent;
 }
 $('mClear').onclick = () => saveMatch(null);
-$('fM').addEventListener('submit', e => {
-  e.preventDefault();
-  const a = num($('sA').value), b = num($('sB').value);
-  const wv = document.querySelector('input[name=w]:checked').value, w = wv === 'auto' ? null : +wv;
-  if (w == null && a != null && b != null && a === b) return ($('err').textContent = 'Ничья: отметьте, кто прошёл дальше.');
-  if (w == null && (a == null) !== (b == null)) return ($('err').textContent = 'Впишите счёт обеих команд.');
-  saveMatch(a == null && b == null && w == null ? null : { a, b, w });
-});
+$('w0').onclick = () => saveMatch({ a: null, b: null, w: 0 });
+$('w1').onclick = () => saveMatch({ a: null, b: null, w: 1 });
+$('fM').addEventListener('submit', e => e.preventDefault());
 
 // ---------- команды ----------
 function countT() {
@@ -264,14 +257,22 @@ $('find').addEventListener('input', e => { q = e.target.value.trim().toLowerCase
 // ---------- вход ----------
 // Вход организатора спрятан: нажатие на логотип.
 $('logo').addEventListener('click', () => $('login').onclick());
+// Без бота: первый вход (или «новый токен») просит GitHub-токен и новый пароль.
+let setup = false;
+function loginMode(on) {
+  setup = on;
+  $('setupBox').hidden = !on; $('pwLabel').textContent = on ? 'Придумайте пароль организатора' : 'Пароль организатора';
+  $('tok').autocomplete = on ? 'new-password' : 'current-password';
+  $('lNew').hidden = on || !!API_URL;
+  $('lErr').textContent = '';
+}
 $('login').onclick = async () => {
   await cfgReady;
-  const setup = !API_URL && !CFG.key;
-  $('setupBox').hidden = !setup; $('pwLabel').textContent = setup ? 'Придумайте пароль организатора' : 'Пароль организатора';
-  $('tok').autocomplete = setup ? 'new-password' : 'current-password';
-  $('tok').value = ''; $('ghTok').value = ''; $('lErr').textContent = ''; $('lOut').hidden = !token;
+  loginMode(!API_URL && !CFG.key);
+  $('tok').value = ''; $('ghTok').value = ''; $('lOut').hidden = !token;
   $('dlgL').showModal(); (setup ? $('ghTok') : $('tok')).focus();
 };
+$('lNew').onclick = () => { loginMode(true); $('ghTok').focus(); };
 $('lCancel').onclick = () => $('dlgL').close();
 $('lOut').onclick = () => { token = null; ghToken = null; store.set(TK, null); hist = []; $('dlgL').close(); render(); };
 $('fL').addEventListener('submit', async e => {
@@ -281,9 +282,9 @@ $('fL').addEventListener('submit', async e => {
   try {
     await cfgReady;
     if (API_URL) await call({ type: 'login' }, pw);
-    else if (CFG.key) { ghToken = await unseal(CFG.key, pw); if (!ghToken) throw new Error('Неверный пароль'); }
+    else if (!setup) { ghToken = await unseal(CFG.key, pw); if (!ghToken) throw new Error('Неверный пароль'); }
     else {
-      // Первая настройка: проверяем токен, шифруем паролем и кладём в config.json.
+      // Первая настройка или новый токен: проверяем токен, шифруем паролем и кладём в config.json.
       const t = $('ghTok').value.trim();
       if (!t) throw new Error('Вставьте GitHub-токен');
       if (pw.length < 6) throw new Error('Пароль не короче 6 символов');

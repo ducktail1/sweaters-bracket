@@ -156,7 +156,7 @@ export function applyOp(st, op) {
 }
 
 export function opMessage(op) {
-  if (op.type === 'result') return `${roundName(op.id)}: ${op.A} ${op.val ? (op.val.a ?? '-') + ':' + (op.val.b ?? '-') : 'очищено'} ${op.B} (сайт)`;
+  if (op.type === 'result') return `${roundName(op.id)}: ${op.val ? 'победа ' + (op.val.w ? op.B : op.A) : 'результат стёрт'} (${op.A} — ${op.B}, сайт)`;
   if (op.type === 'teams') return 'Команды и жеребьёвка (сайт)';
   if (op.type === 'add') return `Регистрация: ${op.name} (сайт)`;
   if (op.type === 'tables') return `Столов: ${op.n} (сайт)`;
