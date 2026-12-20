@@ -348,15 +348,14 @@ export function createBot(env) {
     if (d === 'draw?') {
       const n = S.teams.filter(Boolean).length;
       if (n < 2) return send(chat, 'Для жеребьёвки нужно хотя бы 2 команды.');
-      const nums = [1, 2, 3, 4, 5, 6, 7, 8].map(k => ({ text: (k === S.tables.n ? '• ' : '') + k, callback_data: 'draw!' + k }));
-      return send(chat, `Жеребьёвка для ${n} команд. Регистрация закроется${Object.keys(S.res).length ? ', а ВСЕ результаты сотрутся' : ''}.\n\n${B('Сколько столов будет на турнире?')} Нажмите число, и жеребьёвка начнётся.`, inline([nums.slice(0, 4), nums.slice(4), [{ text: 'Отмена', callback_data: 'noop' }]]));
+      return send(chat, `Провести жеребьёвку для ${n} команд, столов: ${S.tables.n}? Регистрация закроется${Object.keys(S.res).length ? ', а ВСЕ результаты сотрутся' : ''}.\nЧисло столов меняется кнопками ➖➕ в ⚙️ Управление.`, inline([[{ text: '🎲 Да, жеребьёвка', callback_data: 'draw!' }, { text: 'Нет', callback_data: 'noop' }]]));
     }
     if (d.startsWith('draw!')) {
-      const k = Math.min(16, Math.max(1, +d.slice(5) || S.tables.n));
+      const k = S.tables.n;
       const err = await commit(ctx, st => { st.teams = draw(st.teams); st.res = {}; st.tables.on = {}; st.tables.n = k; st.regOpen = false; }, `Жеребьёвка (бот), столов: ${k}`);
       if (err) return send(chat, err);
       log('жеребьёвка');
-      return send(chat, `🎲 Готово! Столов: ${k}. Первые матчи уже рассажены, капитаны получили сообщения. Количество столов можно поменять в ⚙️ Управление.`, inline([[{ text: 'Открыть сетку', url: PAGE_URL }]]));
+      return send(chat, `🎲 Готово! Столов: ${k}. Первые матчи уже рассажены, капитаны получили сообщения.`, inline([[{ text: 'Открыть сетку', url: PAGE_URL }]]));
     }
     if (d === 'teams') {
       const started = Object.keys(S.res).length > 0;
