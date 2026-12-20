@@ -12,6 +12,15 @@ export default {
       ctx.waitUntil(bot.handleUpdate(up));
       return new Response('ok');
     }
+    if (url.pathname === '/api') {
+      // Сайт на github.io обращается сюда с паролем организатора; токен GitHub живёт только в воркере.
+      const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'content-type' };
+      if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
+      if (req.method !== 'POST') return new Response('POST only', { status: 405, headers: cors });
+      let body = null; try { body = await req.json(); } catch {}
+      const r = await bot.api(body);
+      return Response.json(r, { status: r.status, headers: cors });
+    }
     if (url.pathname === '/setup') {
       const r = await bot.setup(url.origin + '/tg');
       return Response.json(r, { status: r.ok ? 200 : 500 });

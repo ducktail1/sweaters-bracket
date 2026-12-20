@@ -38,6 +38,7 @@ jobs:
             BRANCH
             ADMINS
             CHAT_ID
+            ADMIN_PASSWORD
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           GH_TOKEN: ${{ secrets.BOT_GITHUB_TOKEN }}
@@ -45,6 +46,7 @@ jobs:
           BRANCH: ${{ github.ref_name }}
           ADMINS: ${{ vars.ADMINS || '-' }}
           CHAT_ID: ${{ vars.CHAT_ID || '-' }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD || '-' }}
       - name: Подключить вебхук Telegram
         env:
           URL: ${{ steps.deploy.outputs.deployment-url }}
@@ -53,3 +55,17 @@ jobs:
           [ -n "$URL" ] || { echo "::warning::Не узнал адрес воркера. Откройте https://sweaters-bracket-bot.<поддомен>.workers.dev/setup в браузере"; exit 0; }
           sleep 5
           curl -fsS "$URL/setup" && echo
+      - name: Записать адрес API для сайта в config.json
+        if: steps.deploy.outputs.deployment-url != ''
+        env:
+          GH_TOKEN: ${{ secrets.BOT_GITHUB_TOKEN }}
+          URL: ${{ steps.deploy.outputs.deployment-url }}
+        run: |
+          want=$(printf '{ "api": "%s" }\n' "$URL")
+          cur=$(gh api "repos/${{ github.repository }}/contents/config.json?ref=${{ github.ref_name }}" 2>/dev/null || echo '{}')
+          sha=$(echo "$cur" | jq -r '.sha // empty')
+          have=$(echo "$cur" | jq -r '.content // empty' | base64 -d 2>/dev/null || true)
+          [ "$have" = "$want" ] && { echo "config.json уже актуален"; exit 0; }
+          gh api -X PUT "repos/${{ github.repository }}/contents/config.json" \
+            -f message="Адрес API бота для сайта" -f branch="${{ github.ref_name }}" \
+            -f content="$(printf '%s' "$want" | base64 -w0)" ${sha:+-f sha="$sha"} --jq .commit.sha

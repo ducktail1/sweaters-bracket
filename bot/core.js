@@ -377,7 +377,47 @@ export function createBot(env) {
     }
   }
 
+  // ---------- API для сайта (вход организатора по паролю) ----------
+  const PASSWORD = env.ADMIN_PASSWORD && env.ADMIN_PASSWORD !== '-' ? String(env.ADMIN_PASSWORD) : '';
+  async function passOk(p) {
+    if (!PASSWORD || typeof p !== 'string') return false;
+    const [a, b] = [await sha256('pw:' + p), await sha256('pw:' + PASSWORD)];
+    let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
+    return d === 0;
+  }
+  async function api(body) {
+    if (!PASSWORD) return { status: 503, error: 'Пароль организатора не задан (секрет ADMIN_PASSWORD).' };
+    if (!(await passOk(body?.password))) { await sleep(1000); return { status: 401, error: 'Неверный пароль' }; }
+    const op = body.op || {};
+    if (op.type === 'login') return { status: 200, ok: true };
+    const ctx = {};
+    let change, message;
+    if (op.type === 'result') {
+      const id = String(op.id || '');
+      if (!/^(\d-\d+|3rd)$/.test(id)) return { status: 400, error: 'Неизвестный матч' };
+      change = st => {
+        const m = compute(st)[id];
+        if (!m || m.A !== op.A || m.B !== op.B) return 'Пара в этом матче уже изменилась, обновите страницу';
+        if (op.val) st.res[id] = clean({ res: { [id]: op.val } }).res[id]; else delete st.res[id];
+      };
+      message = `${roundName(id)}: ${op.A} ${op.val ? (op.val.a ?? '-') + ':' + (op.val.b ?? '-') : 'очищено'} ${op.B} (сайт)`;
+    } else if (op.type === 'teams') {
+      const teams = Array.from({ length: 32 }, (_, i) => String(op.teams?.[i] ?? '').trim().slice(0, 60));
+      const title = String(op.title || '').trim().slice(0, 80) || 'Турнирная сетка';
+      change = st => { if (teams.some((x, i) => x !== st.teams[i])) { st.res = {}; st.tables.on = {}; } st.teams = teams; st.title = title; if (op.close !== false) st.regOpen = false; };
+      message = 'Команды и жеребьёвка (сайт)';
+    } else if (op.type === 'restore') {
+      const prev = clean(op.state);
+      change = st => { st.title = prev.title; st.teams = prev.teams; st.res = prev.res; st.regOpen = prev.regOpen; st.tables = prev.tables; };
+      message = 'Отмена последнего изменения (сайт)';
+    } else return { status: 400, error: 'Неизвестное действие' };
+    const err = await commit(ctx, change, message);
+    if (err) return { status: 409, error: err };
+    return { status: 200, ok: true, state: ctx.S };
+  }
+
   return {
+    api,
     // Одно обновление от Telegram (вебхук).
     async handleUpdate(up) {
       const ctx = { S: (await loadBracket()).S, P: (await loadPlayers()).P };
