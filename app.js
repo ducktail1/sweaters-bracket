@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=10';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=11';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -189,7 +189,7 @@ $('rounds').addEventListener('click', e => {
   $('w0').classList.toggle('on', cur.wi === 0); $('w1').classList.toggle('on', cur.wi === 1);
   $('mClear').hidden = cur.wi == null;
   $('err').textContent = '';
-  $('dlgM').showModal(); $('w0').focus();
+  $('dlgM').showModal(); $('mTitle').focus(); // фокус на заголовок, чтобы кнопка не подсвечивалась сразу
 });
 $('mCancel').onclick = () => $('dlgM').close();
 async function saveMatch(val) {
