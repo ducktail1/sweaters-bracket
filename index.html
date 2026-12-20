@@ -29,7 +29,7 @@ header button{color:#fff}
 header button.solid{background:var(--acc);color:var(--sink);border-color:var(--acc)}
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #ffbf00;outline-offset:2px}
 #find{font:16px var(--bf);min-height:44px;padding:0 12px;border-radius:6px;border:0;width:220px;color:#111;background:#fff}
-#status{font-size:14px;padding:12px 0 6px;color:var(--mut)}
+#status{display:flex;align-items:center;gap:8px;font-size:14px;padding:12px 0 6px;color:var(--mut)}
 #status b{color:var(--ink)}
 .champ{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:8px 0}
 .champ .lbl{color:var(--mut);font-size:15px}
@@ -81,11 +81,15 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
 #err{color:#ff6b7a;font-size:14px;margin:0}
 @media(max-width:600px){#find{width:100%}.tools{width:100%}.brand img{height:84px}}
 .sync{display:inline-block;width:9px;height:9px;border-radius:50%;background:#3c3;margin-right:6px;vertical-align:1px}.sync.off{background:#888}.sync.busy{background:#ffbf00}
+#liveTg{margin-left:auto;background:none;border:1.5px solid var(--line);border-radius:6px;color:inherit;font:inherit;font-size:13px;font-weight:600;padding:4px 10px;cursor:pointer;white-space:nowrap}
 #live{display:flex;flex-wrap:wrap;gap:8px;padding:6px 0 4px}
 .q{background:var(--card);border:2px solid var(--play);border-radius:6px;padding:6px 12px;font-size:14px;font-weight:600}
 .q.nx{border-color:var(--line);font-weight:400;color:var(--mut)}
 .qt{display:inline-block;margin-right:8px;font-weight:700;color:var(--play)}.q.nx .qt{color:var(--ink)}
 .m{position:relative}.m.live{border-color:var(--play);box-shadow:0 0 0 2px var(--play)}
+.m.nxt{border:2px dashed #ffc42e99}
+.tq{position:absolute;right:0;top:0;bottom:0;width:34px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:#3a3220;color:var(--play);font-size:15px;font-weight:700;z-index:1}
+.tq i{font-style:normal;font-size:12px}
 .tb{position:absolute;right:40px;top:-1px;background:var(--play);color:#111;font-size:11px;font-weight:700;padding:1px 6px;border-radius:0 0 4px 4px;z-index:1}
 .q.free{border-color:var(--line);color:var(--mut);font-weight:400}
 button.q.tset{min-height:0;font:600 14px var(--bf);border:2px dashed var(--acc);color:var(--ink);background:transparent;cursor:pointer}
@@ -105,11 +109,10 @@ body[data-hl=a] .m.live{border-color:var(--play);box-shadow:0 0 0 2px var(--play
 
 body[data-hl=a] .tb i{animation:pulse 1.2s infinite}
 /* Вариант B: полосы слева */
-body[data-hl=b] .t.me{box-shadow:inset 5px 0 0 var(--me);color:var(--me);font-weight:700;padding-left:14px}
-body[data-hl=b] .t.play{box-shadow:inset 5px 0 0 var(--play);padding-left:14px}
-body[data-hl=b] .t.me.play{box-shadow:inset 5px 0 0 var(--me),inset 10px 0 0 var(--play)}
+body[data-hl=b] .t.me{position:relative;color:var(--me);font-weight:700}
+body[data-hl=b] .m.mine:not(.live):not(.nxt){border-color:var(--me);box-shadow:0 0 0 1px var(--me)}
+body[data-hl=b] :is(.m.live,.m.nxt) .t.me::after{content:"";position:absolute;inset:3px;border:2px solid var(--me);border-radius:6px;z-index:2;pointer-events:none}
 body[data-hl=b] .m.live{border-color:var(--play)}
-body[data-hl=b] .m.mine{border-color:var(--me)}
 
 /* Вариант C: свечение */
 body[data-hl=c] .t.me .n::before{content:"★ ";color:var(--me)}
@@ -143,7 +146,7 @@ body[data-hl=c] .tb i{animation:pulse 1.2s infinite}
   </div>
 </header>
 <main class="wrap">
-  <div id="status"><span class="sync off" id="dot"></span><span id="stText">Загружаю сетку…</span></div>
+  <div id="status"><span class="sync off" id="dot"></span><span id="stText">Загружаю сетку…</span><button type="button" class="tg" id="liveTg" hidden aria-controls="live"></button></div>
   <div class="champ" id="champ" hidden><span class="lbl">Победитель турнира</span><span class="nm" id="champName"></span></div>
   <div class="live" id="live" hidden></div>
   <div class="board"><div class="rounds" id="rounds"></div></div>
@@ -242,6 +245,6 @@ body[data-hl=c] .tb i{animation:pulse 1.2s infinite}
 </dialog>
 
 <!-- v= меняем при каждой правке JS, чтобы Safari не держал старую версию из кэша -->
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=9"></script>
 </body>
 </html>
