@@ -1,1 +1,9 @@
-{ "api": "" }
+{
+  "api": "",
+  "key": {
+    "v": 1,
+    "salt": "xgKGJ0sJhUZOYuVMbU/QyQ==",
+    "iv": "T9bxPoH1jIF45D59",
+    "data": "y/aSAORvsrBFdscJtVNAIbIKuqFL9BJg9Uv/1TQof9kEEHwbSkob6WaxqLwzX5iE4pWqZgLUtevfOJfNkDTVIV9UZDk/a6/jBWbD0yVkj/sH1FnPqF9H3JCYr8eU2VHwpxnF5iRA+um/lTwDqw=="
+  }
+}
