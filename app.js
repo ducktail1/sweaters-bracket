@@ -17,20 +17,23 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
 let S = blank(), M = {}, token = store.get(TK) /* пароль организатора */, loaded = false, busy = false, q = '', hist = [], lastOk = 0;
 
 // ---------- отрисовка ----------
-function team(name, score, cls) {
-  const hl = q && name && name.toLowerCase().includes(q) ? ' hl' : '';
+const MY = 'sweaters-bracket-my-team';
+let my = store.get(MY) || '';
+function team(name, score, cls, live) {
+  const hl = (q && name && name.toLowerCase().includes(q) ? ' hl' : '') + (my && name === my ? ' me' : '') + (live && name ? ' play' : '');
   return `<div class="t ${cls}${hl}"><span class="n">${name ? esc(name) : '—'}</span><span class="s">${score == null ? '' : score}</span></div>`;
 }
 function box(m, label) {
   const st = i => (m.wi == null ? '' : m.wi === i ? 'w' : 'l');
+  const tb = tableOf(S, m.id), lv = !!tb && m.ready && m.wi == null;
   const inner = m.bye ? team(m.A || m.B, '', 'w') + team(null, '', 'e')
-    : team(m.A, m.a, m.A ? st(0) : 'e') + team(m.B, m.b, m.B ? st(1) : 'e');
-  const tb = tableOf(S, m.id);
+    : team(m.A, m.a, m.A ? st(0) : 'e', lv) + team(m.B, m.b, m.B ? st(1) : 'e', lv);
   const al = esc(`${label}: ${m.A || 'ожидается'} против ${m.B || 'ожидается'}` + (tb ? `, стол ${tb}` : ''));
-  const tag = tb ? `<div class="tb">Стол ${tb}</div>` : '';
+  const tag = lv ? `<div class="tb"><i></i>Стол ${tb}</div>` : '';
+  const mine = my && (m.A === my || m.B === my) ? ' mine' : '';
   return token && m.ready
-    ? `<button class="m${m.wi != null ? ' done' : ''}${tb ? ' live' : ''}" data-id="${m.id}" aria-label="${al}">${tag}${inner}</button>`
-    : `<div class="m${m.wi != null ? ' done' : ''}${tb ? ' live' : ''}" aria-label="${al}">${tag}${inner}</div>`;
+    ? `<button class="m${m.wi != null ? ' done' : ''}${lv ? ' live' : ''}${mine}" data-id="${m.id}" aria-label="${al}">${tag}${inner}</button>`
+    : `<div class="m${m.wi != null ? ' done' : ''}${lv ? ' live' : ''}${mine}" aria-label="${al}">${tag}${inner}</div>`;
 }
 function render() {
   M = compute(S);
@@ -52,12 +55,20 @@ function render() {
     ${t.win ? `<div class="cup" style="border-color:var(--line)"><div class="lbl">3-е место</div><div class="nm" style="font-size:18px">${esc(t.win)}</div></div>` : ''}
   </div></div>`;
   $('rounds').innerHTML = h;
-  const on = Object.entries(S.tables.on).sort((a, b) => a[0] - b[0]);
+  // Все столы по номерам: кто играет или «свободен». Пока идёт регистрация — только организатору.
   const nx = S.regOpen ? [] : queue(S, M).slice(0, 4);
-  $('live').hidden = !on.length && !nx.length;
-  $('live').innerHTML = on.map(([t, id]) => `<div class="q"><span class="qt">Стол ${t}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('') +
+  const showT = !S.regOpen || !!token;
+  const tbl = [];
+  for (let t = 1; t <= S.tables.n; t++) {
+    const id = S.tables.on[t];
+    tbl.push(id && M[id]?.ready ? `<div class="q"><span class="qt">Стол ${t}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>` : `<div class="q free"><span class="qt">Стол ${t}</span>свободен</div>`);
+  }
+  $('live').hidden = !showT;
+  $('live').innerHTML = (showT ? tbl.join('') : '') +
+    (token ? `<button class="q tset" id="tablesBtn">Столов: ${S.tables.n} · изменить</button>` : '') +
     nx.map((id, i) => `<div class="q nx"><span class="qt">${i ? 'Потом' : 'Следующие'}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('');
   $('champ').hidden = !f.win; $('champName').textContent = f.win || '';
+  fillMy();
   $('editTeams').hidden = !token;
   $('addTeam').hidden = !token || !S.regOpen;
   $('login').hidden = !token;
@@ -216,6 +227,21 @@ $('undo').onclick = async () => {
   if (ok) { hist.pop(); render(); }
 };
 $('addTeam').onclick = () => { $('aName').value = ''; $('aErr').textContent = `Свободно мест: ${S.teams.filter(t => !t).length}. Регистрация в боте останется открытой.`; $('dlgA').showModal(); $('aName').focus(); };
+// Количество столов
+document.addEventListener('click', e => { if (e.target.closest('#tablesBtn')) { $('tN').value = S.tables.n; $('tnErr').textContent = ''; preview(); $('dlgN').showModal(); $('tN').focus(); $('tN').select(); } });
+function preview() {
+  const n = Math.max(0, Math.min(16, Math.floor(+$('tN').value) || 0));
+  $('tPrev').innerHTML = Array.from({ length: n }, (_, i) => `<span class="tp">Стол ${i + 1}</span>`).join('');
+}
+$('tN').addEventListener('input', preview);
+$('nCancel').onclick = () => $('dlgN').close();
+$('fN').addEventListener('submit', async e => {
+  e.preventDefault();
+  const n = Math.floor(+$('tN').value);
+  if (!(n >= 1 && n <= 16)) return ($('tnErr').textContent = 'От 1 до 16 столов.');
+  const ok = await commit({ type: 'tables', n });
+  if (ok) $('dlgN').close(); else $('tnErr').textContent = $('stText').textContent;
+});
 $('aCancel').onclick = () => $('dlgA').close();
 $('fA').addEventListener('submit', async e => {
   e.preventDefault();
@@ -225,6 +251,14 @@ $('fA').addEventListener('submit', async e => {
   if (ok) { $('aName').value = ''; $('aErr').textContent = `Добавлена «${name}». Можно ввести следующую.`; $('aName').focus(); }
   else $('aErr').textContent = $('stText').textContent;
 });
+function fillMy() {
+  const names = S.teams.filter(Boolean).sort((a, b) => a.localeCompare(b, 'ru'));
+  if (my && !names.includes(my)) names.unshift(my);
+  const html = '<option value="">Моя команда…</option>' + names.map(n => `<option${n === my ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  if ($('my').innerHTML !== html) $('my').innerHTML = html;
+  $('my').classList.toggle('set', !!my);
+}
+$('my').addEventListener('change', e => { my = e.target.value; store.set(MY, my || null); render(); });
 $('find').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); render(); });
 
 // ---------- вход ----------

@@ -77,15 +77,48 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
 #err{color:#ff6b7a;font-size:14px;margin:0}
 @media(max-width:600px){#find{width:100%}.tools{width:100%}.brand img{height:84px}}
 .sync{display:inline-block;width:9px;height:9px;border-radius:50%;background:#3c3;margin-right:6px;vertical-align:1px}.sync.off{background:#888}.sync.busy{background:#ffbf00}
-.live{display:flex;flex-wrap:wrap;gap:8px;padding:6px 0 4px}
-.q{background:var(--card);border:2px solid var(--acc);border-radius:6px;padding:6px 12px;font-size:14px;font-weight:600}
+#live{display:flex;flex-wrap:wrap;gap:8px;padding:6px 0 4px}
+.q{background:var(--card);border:2px solid var(--play);border-radius:6px;padding:6px 12px;font-size:14px;font-weight:600}
 .q.nx{border-color:var(--line);font-weight:400;color:var(--mut)}
-.qt{display:inline-block;margin-right:8px;font-weight:700;color:var(--acc)}.q.nx .qt{color:var(--ink)}
-.m{position:relative}.m.live{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
-.tb{position:absolute;right:40px;top:-1px;background:var(--acc);color:#fff;font-size:11px;font-weight:700;padding:1px 6px;border-radius:0 0 4px 4px;z-index:1}
+.qt{display:inline-block;margin-right:8px;font-weight:700;color:var(--play)}.q.nx .qt{color:var(--ink)}
+.m{position:relative}.m.live{border-color:var(--play);box-shadow:0 0 0 2px var(--play)}
+.tb{position:absolute;right:40px;top:-1px;background:var(--play);color:#111;font-size:11px;font-weight:700;padding:1px 6px;border-radius:0 0 4px 4px;z-index:1}
+.q.free{border-color:var(--line);color:var(--mut);font-weight:400}
+button.q.tset{min-height:0;font:600 14px var(--bf);border:2px dashed var(--acc);color:var(--ink);background:transparent;cursor:pointer}
+.tps{display:flex;flex-wrap:wrap;gap:6px}.tp{background:var(--card);border:2px solid var(--acc);border-radius:6px;padding:4px 10px;font-weight:600;font-size:14px}
+#my{font:600 16px var(--bf);min-height:44px;padding:0 12px;border-radius:6px;border:2px solid #fff;background:transparent;color:#fff;width:auto;max-width:220px}
+#my.set{border-color:var(--me);background:var(--me);color:#04130a}
+#my option{color:#111;background:#fff}
+body{--me:#2fd46b;--play:#ffc42e}
+.tb i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#111;margin-right:5px;vertical-align:1px}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+@keyframes glow{0%,100%{box-shadow:0 0 0 2px var(--play),0 0 0 0 #ffc42e00}50%{box-shadow:0 0 0 2px var(--play),0 0 16px 4px #ffc42e88}}
+/* Вариант A: заливка */
+body[data-hl=a] .t.me{background:var(--me);color:#04130a;font-weight:700}
+body[data-hl=a] .t.me .s{background:#1a9c4b;color:#fff}
+body[data-hl=a] .t.play:not(.me){background:#5a0a12}
+body[data-hl=a] .m.live{border-color:var(--play);box-shadow:0 0 0 2px var(--play)}
+
+body[data-hl=a] .tb i{animation:pulse 1.2s infinite}
+/* Вариант B: полосы слева */
+body[data-hl=b] .t.me{box-shadow:inset 5px 0 0 var(--me);color:var(--me);font-weight:700;padding-left:14px}
+body[data-hl=b] .t.play{box-shadow:inset 5px 0 0 var(--play);padding-left:14px}
+body[data-hl=b] .t.me.play{box-shadow:inset 5px 0 0 var(--me),inset 10px 0 0 var(--play)}
+body[data-hl=b] .m.live{border-color:var(--play)}
+body[data-hl=b] .m.mine{border-color:var(--me)}
+
+/* Вариант C: свечение */
+body[data-hl=c] .t.me .n::before{content:"★ ";color:var(--me)}
+body[data-hl=c] .t.me{outline:2px solid var(--me);outline-offset:-2px;font-weight:700}
+body[data-hl=c] .m.mine{box-shadow:0 0 14px 2px #2fd46b66;border-color:var(--me)}
+body[data-hl=c] .m.live{border-color:var(--play);animation:glow 1.6s infinite}
+body[data-hl=c] .m.live.mine{box-shadow:0 0 0 2px var(--play),0 0 18px 4px #2fd46b88}
+
+body[data-hl=c] .tb i{animation:pulse 1.2s infinite}
+@media(prefers-reduced-motion:reduce){.tb i,.m.live{animation:none!important}}
 </style>
 </head>
-<body data-skin="cup">
+<body data-skin="cup" data-hl="b">
 <header>
   <div class="wrap top">
     <div class="brand">
@@ -96,6 +129,7 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
       </div>
     </div>
     <div class="tools">
+      <select id="my" aria-label="Моя команда"><option value="">Моя команда…</option></select>
       <input id="find" type="search" placeholder="Найти команду" aria-label="Найти команду">
       <button id="addTeam" class="solid" hidden>Добавить команду</button>
       <button id="editTeams" hidden>Команды и жеребьёвка</button>
@@ -149,6 +183,23 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
     <div class="df">
       <button type="button" id="tShuffle">Жеребьёвка (перемешать)</button>
       <button type="button" id="tCancel">Отмена</button>
+      <button type="submit" class="solid">Сохранить</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgN">
+  <form id="fN">
+    <div class="dh">Столы</div>
+    <div class="db">
+      <label for="tN" class="hint">Сколько столов на турнире</label>
+      <input id="tN" type="number" min="1" max="16" inputmode="numeric">
+      <div class="tps" id="tPrev"></div>
+      <p class="hint">Свободные столы сразу займут следующие матчи из очереди.</p>
+      <p id="tnErr" class="hint"></p>
+    </div>
+    <div class="df">
+      <button type="button" id="nCancel">Отмена</button>
       <button type="submit" class="solid">Сохранить</button>
     </div>
   </form>

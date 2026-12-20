@@ -141,6 +141,12 @@ export function applyOp(st, op) {
     st.teams[i] = name;
     return null;
   }
+  if (op.type === 'tables') {
+    const n = Math.floor(+op.n);
+    if (!(n >= 1 && n <= 16)) return 'Столов может быть от 1 до 16';
+    st.tables.n = n;
+    return null;
+  }
   if (op.type === 'restore') {
     const p = clean(op.state);
     st.title = p.title; st.teams = p.teams; st.res = p.res; st.regOpen = p.regOpen; st.tables = p.tables;
@@ -153,5 +159,6 @@ export function opMessage(op) {
   if (op.type === 'result') return `${roundName(op.id)}: ${op.A} ${op.val ? (op.val.a ?? '-') + ':' + (op.val.b ?? '-') : 'очищено'} ${op.B} (сайт)`;
   if (op.type === 'teams') return 'Команды и жеребьёвка (сайт)';
   if (op.type === 'add') return `Регистрация: ${op.name} (сайт)`;
+  if (op.type === 'tables') return `Столов: ${op.n} (сайт)`;
   return 'Отмена последнего изменения (сайт)';
 }
