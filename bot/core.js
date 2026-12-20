@@ -50,6 +50,8 @@ export function createBot(env) {
   }
   const send = (chat, text, extra = {}) => tg('sendMessage', { chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...extra });
   const inline = rows => ({ reply_markup: { inline_keyboard: rows } });
+  // Невидимая ссылка внутри вопроса: по ней бот узнаёт матч, когда админ отвечает счётом.
+  const hidden = (id, wi) => `<a href="${esc(PAGE_URL)}#score=${id}.${wi}">\u2060</a>`;
   const ask = (chat, text, placeholder) => send(chat, text, { reply_markup: { force_reply: true, input_field_placeholder: placeholder } });
 
   // ---------- GitHub ----------
@@ -184,7 +186,7 @@ export function createBot(env) {
     };
     let t = `${B(S.title)}\n`;
     for (let r = 0; r < ROUNDS.length; r++) {
-      const ls = []; for (let i = 0; i < 16 >> r; i++) { const l = line(M[r + '-' + i]); if (l !== '—') ls.push(l); }
+      const ls = []; for (let i = 0; i < 16 >> r; i++) { const m = M[r + '-' + i]; if (!m.bye && (m.A || m.B)) ls.push(line(m)); }
       if (ls.length) t += `\n${B(ROUNDS[r])}\n${ls.join('\n')}\n`;
       if (r === 3 && (M['3rd'].A || M['3rd'].B)) t += `\n${B('За 3-е место')}\n${line(M['3rd'])}\n`;
     }
@@ -224,7 +226,7 @@ export function createBot(env) {
     const asked = msg.reply_to_message?.from?.is_bot ? msg.reply_to_message.text || '' : '';
 
     if (asked.startsWith(ASK_REG) || asked.startsWith(ASK_RENAME)) return onTeamName(u, chat, text, asked.startsWith(ASK_RENAME), ctx);
-    if (asked.startsWith(ASK_SCORE) && admin) return onScore(u, chat, text, asked, ctx);
+    if (asked.startsWith(ASK_SCORE) && admin) return onScore(u, chat, text, asked, ctx, msg.reply_to_message.entities);
 
     if (text === '/start' || text === '/menu') {
       return send(chat, `Привет! Это бот турнира ${B(S.title)} · The Sweaters.\n\n` +
@@ -275,12 +277,13 @@ export function createBot(env) {
     return send(chat, old ? `Готово, теперь вы ${B(name)}.` : `✅ Команда ${B(name)} зарегистрирована! Мест занято: ${ctx.S.teams.filter(Boolean).length} из 32.\nКогда будет жеребьёвка и ваш матч, я напишу.`, keyboard(u));
   }
 
-  async function onScore(u, chat, text, asked, ctx) {
-    const mm = asked.match(/\[(\d-\d+|3rd)\/([01])\]/);
+  async function onScore(u, chat, text, asked, ctx, ents) {
+    const url = (ents || []).map(e => e.url || '').find(x => x.includes('#score=')) || '';
+    const mm = url.match(/#score=(\d-\d+|3rd)\.([01])$/);
     if (!mm) return;
     const id = mm[1], wi = +mm[2];
     const nums = text.match(/\d+/g);
-    if (!nums || nums.length !== 2) return ask(chat, `${ASK_SCORE} [${id}/${wi}]: напишите двумя числами, например 10 7.`, '10 7');
+    if (!nums || nums.length !== 2) return ask(chat, `${ASK_SCORE}${hidden(id, wi)}: напишите двумя числами, например 10 7.`, '10 7');
     let [w, l] = nums.map(Number); if (w < l) [w, l] = [l, w];
     const m = compute(ctx.S)[id];
     return saveResult(u, chat, id, wi, wi === 0 ? w : l, wi === 0 ? l : w, m, ctx);
@@ -331,7 +334,7 @@ export function createBot(env) {
     if (d.startsWith('w:')) {
       const [, id, w] = d.split(':'), m = compute(S)[id], wi = +w;
       if (!m?.ready) return send(chat, 'Этот матч сейчас нельзя отметить.');
-      await ask(chat, `${ASK_SCORE} [${id}/${wi}]: победила ${wi ? m.B : m.A}. Напишите счёт в ответ, например 10 7.`, '10 7');
+      await ask(chat, `${ASK_SCORE}${hidden(id, wi)}: победила ${B(wi ? m.B : m.A)}. Напишите счёт в ответ, например 10 7.`, '10 7');
       return send(chat, 'Или без счёта:', inline([[{ text: 'Сохранить без счёта', callback_data: `ns:${id}:${wi}` }]]));
     }
     if (d.startsWith('ns:')) { const [, id, w] = d.split(':'); return saveResult(u, chat, id, +w, null, null, compute(S)[id], ctx); }
