@@ -83,6 +83,9 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
 .qt{display:inline-block;margin-right:8px;font-weight:700;color:var(--acc)}.q.nx .qt{color:var(--ink)}
 .m{position:relative}.m.live{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
 .tb{position:absolute;right:40px;top:-1px;background:var(--acc);color:#fff;font-size:11px;font-weight:700;padding:1px 6px;border-radius:0 0 4px 4px;z-index:1}
+.q.free{border-color:var(--line);color:var(--mut);font-weight:400}
+button.q.tset{min-height:0;font:600 14px var(--bf);border:2px dashed var(--acc);color:var(--ink);background:transparent;cursor:pointer}
+.tps{display:flex;flex-wrap:wrap;gap:6px}.tp{background:var(--card);border:2px solid var(--acc);border-radius:6px;padding:4px 10px;font-weight:600;font-size:14px}
 </style>
 </head>
 <body data-skin="cup">
@@ -149,6 +152,23 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
     <div class="df">
       <button type="button" id="tShuffle">Жеребьёвка (перемешать)</button>
       <button type="button" id="tCancel">Отмена</button>
+      <button type="submit" class="solid">Сохранить</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgN">
+  <form id="fN">
+    <div class="dh">Столы</div>
+    <div class="db">
+      <label for="tN" class="hint">Сколько столов на турнире</label>
+      <input id="tN" type="number" min="1" max="16" inputmode="numeric">
+      <div class="tps" id="tPrev"></div>
+      <p class="hint">Свободные столы сразу займут следующие матчи из очереди.</p>
+      <p id="tnErr" class="hint"></p>
+    </div>
+    <div class="df">
+      <button type="button" id="nCancel">Отмена</button>
       <button type="submit" class="solid">Сохранить</button>
     </div>
   </form>

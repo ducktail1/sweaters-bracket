@@ -391,7 +391,7 @@ export function createBot(env) {
     const op = body.op || {};
     if (op.type === 'login') return { status: 200, ok: true };
     const ctx = {};
-    if (!['result', 'teams', 'add', 'restore'].includes(op.type)) return { status: 400, error: 'Неизвестное действие' };
+    if (!['result', 'teams', 'add', 'tables', 'restore'].includes(op.type)) return { status: 400, error: 'Неизвестное действие' };
     const change = st => applyOp(st, op), message = opMessage(op);
     const err = await commit(ctx, change, message);
     if (err) return { status: 409, error: err };

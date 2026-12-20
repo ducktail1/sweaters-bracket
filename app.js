@@ -52,10 +52,17 @@ function render() {
     ${t.win ? `<div class="cup" style="border-color:var(--line)"><div class="lbl">3-е место</div><div class="nm" style="font-size:18px">${esc(t.win)}</div></div>` : ''}
   </div></div>`;
   $('rounds').innerHTML = h;
-  const on = Object.entries(S.tables.on).sort((a, b) => a[0] - b[0]);
+  // Все столы по номерам: кто играет или «свободен». Пока идёт регистрация — только организатору.
   const nx = S.regOpen ? [] : queue(S, M).slice(0, 4);
-  $('live').hidden = !on.length && !nx.length;
-  $('live').innerHTML = on.map(([t, id]) => `<div class="q"><span class="qt">Стол ${t}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('') +
+  const showT = !S.regOpen || !!token;
+  const tbl = [];
+  for (let t = 1; t <= S.tables.n; t++) {
+    const id = S.tables.on[t];
+    tbl.push(id && M[id]?.ready ? `<div class="q"><span class="qt">Стол ${t}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>` : `<div class="q free"><span class="qt">Стол ${t}</span>свободен</div>`);
+  }
+  $('live').hidden = !showT;
+  $('live').innerHTML = (showT ? tbl.join('') : '') +
+    (token ? `<button class="q tset" id="tablesBtn">Столов: ${S.tables.n} · изменить</button>` : '') +
     nx.map((id, i) => `<div class="q nx"><span class="qt">${i ? 'Потом' : 'Следующие'}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('');
   $('champ').hidden = !f.win; $('champName').textContent = f.win || '';
   $('editTeams').hidden = !token;
@@ -216,6 +223,21 @@ $('undo').onclick = async () => {
   if (ok) { hist.pop(); render(); }
 };
 $('addTeam').onclick = () => { $('aName').value = ''; $('aErr').textContent = `Свободно мест: ${S.teams.filter(t => !t).length}. Регистрация в боте останется открытой.`; $('dlgA').showModal(); $('aName').focus(); };
+// Количество столов
+document.addEventListener('click', e => { if (e.target.closest('#tablesBtn')) { $('tN').value = S.tables.n; $('tnErr').textContent = ''; preview(); $('dlgN').showModal(); $('tN').focus(); $('tN').select(); } });
+function preview() {
+  const n = Math.max(0, Math.min(16, Math.floor(+$('tN').value) || 0));
+  $('tPrev').innerHTML = Array.from({ length: n }, (_, i) => `<span class="tp">Стол ${i + 1}</span>`).join('');
+}
+$('tN').addEventListener('input', preview);
+$('nCancel').onclick = () => $('dlgN').close();
+$('fN').addEventListener('submit', async e => {
+  e.preventDefault();
+  const n = Math.floor(+$('tN').value);
+  if (!(n >= 1 && n <= 16)) return ($('tnErr').textContent = 'От 1 до 16 столов.');
+  const ok = await commit({ type: 'tables', n });
+  if (ok) $('dlgN').close(); else $('tnErr').textContent = $('stText').textContent;
+});
 $('aCancel').onclick = () => $('dlgA').close();
 $('fA').addEventListener('submit', async e => {
   e.preventDefault();
