@@ -406,6 +406,17 @@ export function createBot(env) {
       const title = String(op.title || '').trim().slice(0, 80) || 'Турнирная сетка';
       change = st => { if (teams.some((x, i) => x !== st.teams[i])) { st.res = {}; st.tables.on = {}; } st.teams = teams; st.title = title; if (op.close !== false) st.regOpen = false; };
       message = 'Команды и жеребьёвка (сайт)';
+    } else if (op.type === 'add') {
+      const name = String(op.name || '').replace(/\s+/g, ' ').trim();
+      if (name.length < 2 || name.length > 40) return { status: 400, error: 'Название от 2 до 40 символов' };
+      change = st => {
+        if (!st.regOpen || Object.keys(st.res).length) return 'Жеребьёвка уже прошла. Добавьте команду через «Команды и жеребьёвка».';
+        if (st.teams.some(t => t && t.toLowerCase() === name.toLowerCase())) return 'Такая команда уже есть';
+        const i = st.teams.findIndex(t => !t);
+        if (i < 0) return 'Все 32 места заняты';
+        st.teams[i] = name;
+      };
+      message = `Регистрация: ${name} (сайт)`;
     } else if (op.type === 'restore') {
       const prev = clean(op.state);
       change = st => { st.title = prev.title; st.teams = prev.teams; st.res = prev.res; st.regOpen = prev.regOpen; st.tables = prev.tables; };

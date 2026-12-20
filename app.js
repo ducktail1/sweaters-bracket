@@ -48,14 +48,15 @@ function render() {
   </div></div>`;
   $('rounds').innerHTML = h;
   const on = Object.entries(S.tables.on).sort((a, b) => a[0] - b[0]);
-  const nx = queue(S, M).slice(0, 4);
+  const nx = S.regOpen ? [] : queue(S, M).slice(0, 4);
   $('live').hidden = !on.length && !nx.length;
   $('live').innerHTML = on.map(([t, id]) => `<div class="q"><span class="qt">Стол ${t}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('') +
     nx.map((id, i) => `<div class="q nx"><span class="qt">${i ? 'Потом' : 'Следующие'}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('');
   $('champ').hidden = !f.win; $('champName').textContent = f.win || '';
   $('editTeams').hidden = !token;
+  $('addTeam').hidden = !token || !S.regOpen;
+  $('login').hidden = !token;
   $('undo').hidden = !token || !hist.length;
-  $('login').textContent = token ? 'Организатор ✓' : 'Организатор';
   $('note').textContent = token
     ? 'Нажмите на матч, чтобы вписать счёт. Победитель проходит дальше сам. При ничьей отметьте, кто прошёл. Зрители увидят изменение примерно через минуту.'
     : 'Сетка обновляется сама каждые 20 секунд.';
@@ -162,9 +163,21 @@ $('undo').onclick = async () => {
   const ok = await commit({ type: 'restore', state: p });
   if (ok) { hist.pop(); render(); }
 };
+$('addTeam').onclick = () => { $('aName').value = ''; $('aErr').textContent = `Свободно мест: ${S.teams.filter(t => !t).length}. Регистрация в боте останется открытой.`; $('dlgA').showModal(); $('aName').focus(); };
+$('aCancel').onclick = () => $('dlgA').close();
+$('fA').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('aName').value.replace(/\s+/g, ' ').trim();
+  if (name.length < 2) return ($('aErr').textContent = 'Название от 2 до 40 символов.');
+  const ok = await commit({ type: 'add', name });
+  if (ok) { $('aName').value = ''; $('aErr').textContent = `Добавлена «${name}». Можно ввести следующую.`; $('aName').focus(); }
+  else $('aErr').textContent = $('stText').textContent;
+});
 $('find').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); render(); });
 
 // ---------- вход ----------
+// Вход организатора спрятан: нажатие на логотип.
+$('logo').addEventListener('click', () => $('login').onclick());
 $('login').onclick = () => { $('tok').value = ''; $('lErr').textContent = ''; $('lOut').hidden = !token; $('dlgL').showModal(); $('tok').focus(); };
 $('lCancel').onclick = () => $('dlgL').close();
 $('lOut').onclick = () => { token = null; store.set(TK, null); hist = []; $('dlgL').close(); render(); };
