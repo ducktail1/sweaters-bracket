@@ -74,6 +74,7 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
 .pick label{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border:2px solid var(--line);border-radius:6px;cursor:pointer}
 .wins{display:grid;gap:10px}
 .win{min-height:56px;padding:0 14px;border:2px solid var(--line);border-radius:8px;background:transparent;color:inherit;font:inherit;font-weight:700;font-size:17px;text-align:left;cursor:pointer}
+.win:active{background:var(--play);border-color:var(--play);color:#111}
 .win.on{background:var(--acc);border-color:var(--acc);color:var(--sink)}
 .df{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding:0 18px 18px}
 .df .solid{background:var(--acc);border-color:var(--acc);color:var(--sink)}
@@ -155,7 +156,7 @@ body[data-hl=c] .tb i{animation:pulse 1.2s infinite}
 
 <dialog id="dlgM">
   <form id="fM">
-    <div class="dh" id="mTitle">Матч</div>
+    <div class="dh" id="mTitle" tabindex="-1" autofocus style="outline:none">Матч</div>
     <div class="db">
       <p class="hint">Кто победил? Нажмите на команду, она пройдёт дальше.</p>
       <div class="wins">
@@ -245,6 +246,6 @@ body[data-hl=c] .tb i{animation:pulse 1.2s infinite}
 </dialog>
 
 <!-- v= меняем при каждой правке JS, чтобы Safari не держал старую версию из кэша -->
-<script type="module" src="app.js?v=10"></script>
+<script type="module" src="app.js?v=11"></script>
 </body>
 </html>

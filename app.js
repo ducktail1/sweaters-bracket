@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=10';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=11';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -60,7 +60,7 @@ function render() {
   </div></div>`;
   $('rounds').innerHTML = h;
   // Все столы по номерам: кто играет или «свободен». Пока идёт регистрация — только организатору.
-  const nx = S.regOpen ? [] : queue(S, M).slice(0, 4);
+  const nx = S.regOpen ? [] : QN; // следующих столько же, сколько столов
   const showT = !S.regOpen || !!token;
   const tbl = [];
   for (let t = 1; t <= S.tables.n; t++) {
@@ -74,7 +74,7 @@ function render() {
   $('live').hidden = !showT || closed;
   $('live').innerHTML = (showT ? tbl.join('') : '') +
     (token ? `<button class="q tset" id="tablesBtn">Столов: ${S.tables.n} · изменить</button>` : '') +
-    nx.map((id, i) => `<div class="q nx"><span class="qt">${i ? 'Потом' : 'Следующие'}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('');
+    nx.map((id, i) => `<div class="q nx"><span class="qt">⏳ ${i + 1}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('');
   $('champ').hidden = !f.win; $('champName').textContent = f.win || '';
   fillMy();
   $('editTeams').hidden = !token;
@@ -189,7 +189,7 @@ $('rounds').addEventListener('click', e => {
   $('w0').classList.toggle('on', cur.wi === 0); $('w1').classList.toggle('on', cur.wi === 1);
   $('mClear').hidden = cur.wi == null;
   $('err').textContent = '';
-  $('dlgM').showModal(); $('w0').focus();
+  $('dlgM').showModal(); $('mTitle').focus(); // фокус на заголовок, чтобы кнопка не подсвечивалась сразу
 });
 $('mCancel').onclick = () => $('dlgM').close();
 async function saveMatch(val) {
