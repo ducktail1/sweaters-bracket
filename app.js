@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=9';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=10';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -318,4 +318,15 @@ cfgReady = fetch('config.json?t=' + Date.now(), { cache: 'no-store' }).then(r =>
 render();
 pull();
 setInterval(pull, 20000);
+// Новая версия сайта: раз в минуту сверяем номер ?v= в свежем index.html со своим и перезагружаемся.
+// cache:'reload' заодно обновляет кэш браузера, поэтому перезагрузка берёт новую страницу.
+const MY_V = new URL(import.meta.url).searchParams.get('v');
+setInterval(async () => {
+  if (!MY_V || document.querySelector('dialog[open]')) return;
+  try {
+    const t = await (await fetch('./', { cache: 'reload' })).text();
+    const v = t.match(/app\.js\?v=(\d+)/)?.[1];
+    if (v && v !== MY_V) location.reload();
+  } catch {}
+}, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
