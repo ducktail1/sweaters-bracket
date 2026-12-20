@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Турнирная сетка · The Sweaters</title>
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Pacifico&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{--bg:#0b0b0b;--card:#161616;--line:#2e2e2e;--ink:#fff;--mut:#9b9b9b;--acc:#d22a3a;--wbg:#3b0d14;--wink:#fff;--sink:#fff;--zone:#222;--hbg:#000;--tf:Pacifico,cursive;--tw:400;--bf:Inter,system-ui,sans-serif;margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--bf);overflow-x:clip}
+header{background:var(--hbg);color:#fff;position:relative;overflow:hidden}
+header{border-bottom:6px solid var(--acc)}
+.wrap{max-width:1600px;margin:0 auto;padding:0 20px;position:relative}
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:16px 20px}
+.brand{display:flex;align-items:center;gap:18px}
+.brand img{height:118px;width:auto}
+.lg1{display:block}
+h1{margin:0;font:var(--tw) clamp(30px,4.6vw,50px)/1.15 var(--tf)}
+#sub{margin:6px 0 0;font-size:16px;opacity:.85}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:600 15px var(--bf);min-height:44px;padding:0 16px;border-radius:6px;border:2px solid currentColor;background:transparent;color:inherit;cursor:pointer}
+header button{color:#fff}
+header button.solid{background:var(--acc);color:var(--sink);border-color:var(--acc)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #ffbf00;outline-offset:2px}
+#find{font:16px var(--bf);min-height:44px;padding:0 12px;border-radius:6px;border:0;width:220px;color:#111;background:#fff}
+#status{font-size:14px;padding:12px 0 6px;color:var(--mut)}
+#status b{color:var(--ink)}
+.champ{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:8px 0}
+.champ .lbl{color:var(--mut);font-size:15px}
+.champ .nm{font:var(--tw) clamp(24px,3.4vw,36px)/1.15 var(--tf);color:var(--acc)}
+.board{overflow-x:auto;padding:8px 0 28px}
+.rounds{display:grid;grid-template-columns:repeat(4,minmax(210px,1fr)) minmax(220px,1fr);gap:0 28px;min-width:1180px}
+.rh{font-weight:700;font-size:16px;padding:8px 0;border-bottom:3px solid var(--acc);margin-bottom:8px;display:flex;justify-content:space-between;gap:8px}
+.rh span{font-weight:500;color:var(--mut);font-size:13px;font-family:var(--bf);text-transform:none}
+.col{display:flex;flex-direction:column;height:calc(16 * 74px)}
+.slot{flex:1;display:flex;align-items:center;position:relative}
+.col:not(.last) .slot::after{content:"";position:absolute;right:-15px;width:14px;border-right:2px solid var(--line)}
+.col:not(.last) .slot:nth-child(odd)::after{top:50%;height:50%;border-top:2px solid var(--line)}
+.col:not(.last) .slot:nth-child(even)::after{top:0;height:50%;border-bottom:2px solid var(--line)}
+.col:not(.first) .slot::before{content:"";position:absolute;left:-14px;width:14px;top:50%;border-top:2px solid var(--line)}
+.m{width:100%;background:var(--card);border:2px solid var(--line);border-radius:6px;overflow:hidden;text-align:left;padding:0;font:inherit;min-height:0;display:block;color:inherit}
+button.m{cursor:pointer}button.m:hover{border-color:var(--ink)}
+.t{display:flex;align-items:center;gap:8px;padding:0 0 0 10px;height:30px;font-size:14px}
+.t+.t{border-top:1px solid var(--line)}
+.t .n{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t .s{width:34px;height:100%;display:grid;place-items:center;font-weight:700;background:var(--zone);font-variant-numeric:tabular-nums}
+.t.w{font-weight:700;background:var(--wbg);color:var(--wink)}.t.w .s{background:var(--acc);color:var(--sink)}
+.t.l .n{color:var(--mut)}
+.t.e .n{color:var(--mut);font-style:italic}
+.t.hl{outline:2px solid #ffbf00;outline-offset:-2px}
+.side{display:flex;flex-direction:column;gap:22px}
+.final .m{border-width:3px;border-color:var(--acc)}
+.cup{border:3px solid var(--acc);border-radius:8px;padding:16px;text-align:center}
+.cup .lbl{font-size:14px;color:var(--mut)}
+.cup .nm{font:var(--tw) 26px/1.2 var(--tf);margin-top:4px}
+.note{font-size:14px;color:var(--mut);padding:0 0 30px}
+dialog{border:0;border-radius:10px;padding:0;width:min(560px,calc(100vw - 24px));background:var(--bg);color:var(--ink);box-shadow:0 20px 60px #000a;outline:1px solid var(--line)}
+dialog::backdrop{background:#000a}
+.dh{background:var(--hbg);color:#fff;padding:14px 18px;font-weight:700;font-size:19px;border-bottom:3px solid var(--acc)}
+.db{padding:18px;display:grid;gap:14px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:10px;align-items:center}
+.row label{font-weight:600;overflow-wrap:anywhere}
+input[type=number],textarea,input[type=text],select{font:16px var(--bf);padding:10px;border:2px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);width:100%;min-height:44px}
+textarea{min-height:320px;resize:vertical;line-height:1.45}
+.pick{display:flex;flex-wrap:wrap;gap:8px}
+.pick label{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border:2px solid var(--line);border-radius:6px;cursor:pointer}
+.df{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding:0 18px 18px}
+.df .solid{background:var(--acc);border-color:var(--acc);color:var(--sink)}
+.hint{font-size:14px;color:var(--mut);margin:0}
+#err{color:#ff6b7a;font-size:14px;margin:0}
+@media(max-width:600px){#find{width:100%}.tools{width:100%}.brand img{height:84px}}
+.sync{display:inline-block;width:9px;height:9px;border-radius:50%;background:#3c3;margin-right:6px;vertical-align:1px}.sync.off{background:#888}.sync.busy{background:#ffbf00}
+.live{display:flex;flex-wrap:wrap;gap:8px;padding:6px 0 4px}
+.q{background:var(--card);border:2px solid var(--acc);border-radius:6px;padding:6px 12px;font-size:14px;font-weight:600}
+.q.nx{border-color:var(--line);font-weight:400;color:var(--mut)}
+.qt{display:inline-block;margin-right:8px;font-weight:700;color:var(--acc)}.q.nx .qt{color:var(--ink)}
+.m{position:relative}.m.live{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.tb{position:absolute;right:40px;top:-1px;background:var(--acc);color:#fff;font-size:11px;font-weight:700;padding:1px 6px;border-radius:0 0 4px 4px;z-index:1}
+</style>
+</head>
+<body data-skin="cup">
+<header>
+  <div class="wrap top">
+    <div class="brand">
+      <img class="lg1" src="logo.png" alt="The Sweaters">
+      <div>
+        <h1 id="ttl">Турнирная сетка</h1>
+        <p id="sub">Moscow Beer Pong Club · 32 команды</p>
+      </div>
+    </div>
+    <div class="tools">
+      <input id="find" type="search" placeholder="Найти команду" aria-label="Найти команду">
+      <button id="editTeams" class="solid" hidden>Команды и жеребьёвка</button>
+      <button id="undo" hidden>Отменить</button>
+      <button id="login">Организатор</button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div id="status"><span class="sync off" id="dot"></span><span id="stText">Загружаю сетку…</span></div>
+  <div class="champ" id="champ" hidden><span class="lbl">Победитель турнира</span><span class="nm" id="champName"></span></div>
+  <div class="live" id="live" hidden></div>
+  <div class="board"><div class="rounds" id="rounds"></div></div>
+  <p class="note" id="note">Сетка обновляется сама каждые 20 секунд.</p>
+</main>
+
+<dialog id="dlgM">
+  <form id="fM">
+    <div class="dh" id="mTitle">Матч</div>
+    <div class="db">
+      <div class="row"><label for="sA" id="lA"></label><input id="sA" type="number" min="0" inputmode="numeric"></div>
+      <div class="row"><label for="sB" id="lB"></label><input id="sB" type="number" min="0" inputmode="numeric"></div>
+      <div><p class="hint">Кто прошёл дальше</p>
+        <div class="pick">
+          <label><input type="radio" name="w" value="auto" id="wAuto" checked> По счёту</label>
+          <label><input type="radio" name="w" value="0" id="w0"> <span id="pA"></span></label>
+          <label><input type="radio" name="w" value="1" id="w1"> <span id="pB"></span></label>
+        </div>
+      </div>
+      <p id="err"></p>
+    </div>
+    <div class="df">
+      <button type="button" id="mClear">Очистить</button>
+      <button type="button" id="mCancel">Отмена</button>
+      <button type="submit" class="solid" id="mSave">Сохранить</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgT">
+  <form id="fT">
+    <div class="dh">Команды и жеребьёвка</div>
+    <div class="db">
+      <label for="tName" class="hint">Название турнира</label>
+      <input id="tName" type="text" maxlength="80">
+      <label for="tList" class="hint">По одной команде в строке, до 32. Порядок строк = пары 1/16 (1-я против 2-й, 3-я против 4-й…). Пустая строка = свободный проход для соперника. Если поменять команды, счёт обнулится.</label>
+      <textarea id="tList" spellcheck="false"></textarea>
+      <p class="hint" id="tCount"></p>
+      <p id="tErr" class="hint"></p>
+    </div>
+    <div class="df">
+      <button type="button" id="tShuffle">Жеребьёвка (перемешать)</button>
+      <button type="button" id="tCancel">Отмена</button>
+      <button type="submit" class="solid">Сохранить</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgL">
+  <form id="fL">
+    <div class="dh">Вход организатора</div>
+    <div class="db">
+      <p class="hint">Вставьте GitHub-токен с правом записи в этот репозиторий. Он хранится только в этом браузере.</p>
+      <input id="tok" type="password" autocomplete="off" spellcheck="false" aria-label="GitHub-токен">
+      <p id="lErr" class="hint"></p>
+    </div>
+    <div class="df">
+      <button type="button" id="lOut" hidden>Выйти</button>
+      <button type="button" id="lCancel">Отмена</button>
+      <button type="submit" class="solid">Войти</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

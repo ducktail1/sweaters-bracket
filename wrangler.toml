@@ -1,0 +1,11 @@
+name = "sweaters-bracket-bot"
+main = "bot/worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# Раз в минуту: подхватить результаты, внесённые на сайте, рассадить по столам, разослать новости.
+[triggers]
+crons = ["* * * * *"]
+
+[observability]
+enabled = true

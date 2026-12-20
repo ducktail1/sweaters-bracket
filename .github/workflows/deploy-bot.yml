@@ -1,0 +1,55 @@
+name: Бот → Cloudflare Workers
+on:
+  push:
+    branches: [dev, main]
+    paths: [bot/**, bracket.js, news.js, wrangler.toml, .github/workflows/deploy-bot.yml]
+  workflow_dispatch:
+concurrency:
+  group: deploy-bot
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Проверить, что ключи на месте
+        env:
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CFA: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TG: ${{ secrets.TELEGRAM_TOKEN }}
+          GH: ${{ secrets.BOT_GITHUB_TOKEN }}
+        run: |
+          ok=1
+          [ -n "$CF" ]  || { echo "::error::Нет секрета CLOUDFLARE_API_TOKEN"; ok=0; }
+          [ -n "$CFA" ] || { echo "::error::Нет секрета CLOUDFLARE_ACCOUNT_ID"; ok=0; }
+          [ -n "$TG" ]  || { echo "::error::Нет секрета TELEGRAM_TOKEN"; ok=0; }
+          [ -n "$GH" ]  || { echo "::error::Нет секрета BOT_GITHUB_TOKEN"; ok=0; }
+          [ $ok = 1 ]
+      - name: Деплой
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          secrets: |
+            TELEGRAM_TOKEN
+            GH_TOKEN
+            REPO
+            BRANCH
+            ADMINS
+            CHAT_ID
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          GH_TOKEN: ${{ secrets.BOT_GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          ADMINS: ${{ vars.ADMINS || '-' }}
+          CHAT_ID: ${{ vars.CHAT_ID || '-' }}
+      - name: Подключить вебхук Telegram
+        env:
+          URL: ${{ steps.deploy.outputs.deployment-url }}
+        run: |
+          echo "Воркер: $URL"
+          [ -n "$URL" ] || { echo "::warning::Не узнал адрес воркера. Откройте https://sweaters-bracket-bot.<поддомен>.workers.dev/setup в браузере"; exit 0; }
+          sleep 5
+          curl -fsS "$URL/setup" && echo

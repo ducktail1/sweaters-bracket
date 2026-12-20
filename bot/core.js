@@ -1,0 +1,410 @@
+// Логика Telegram-бота турнира. Без состояния в памяти: всё читается из репозитория на каждый запрос,
+// поэтому работает в Cloudflare Workers (вебхук + cron раз в минуту) и в Node 22 для тестов.
+//
+// Файлы в репозитории (ветка BRANCH):
+//   bracket.json     сетка, столы, открыта ли регистрация (его же правит сайт)
+//   players.enc      капитаны { telegramId: { team, user } }, зашифровано ключом из токена бота
+//   bot-state.json   состояние сетки, о котором бот уже разослал новости (чтобы не слать дважды)
+import { blank, clean, compute, serialize, ROUNDS, roundName, assign, queue, tableOf, draw, ORDER } from '../bracket.js';
+import { news } from '../news.js';
+
+const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const B = s => '<b>' + esc(s) + '</b>';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const clone = x => JSON.parse(JSON.stringify(x));
+const enc8 = new TextEncoder(), dec8 = new TextDecoder();
+const toB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+const fromB64 = s => Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0));
+const sha256 = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', enc8.encode(s)));
+const hex = u8 => [...u8].map(b => b.toString(16).padStart(2, '0')).join('');
+
+// Подсказки в ответах «force reply»: по ним бот понимает, на какой вопрос ему ответили.
+const ASK_REG = 'Как называется ваша команда?';
+const ASK_RENAME = 'Новое название команды?';
+const ASK_SCORE = 'Счёт матча';
+
+export async function webhookSecret(token) { return hex(await sha256('hook:' + token)).slice(0, 48); }
+
+export function createBot(env) {
+  const TOKEN = env.TELEGRAM_TOKEN, GH = env.GH_TOKEN, REPO = env.REPO || 'ducktail1/sweaters-bracket';
+  const BRANCH = env.BRANCH || 'main';
+  const ADMINS = new Set(String(env.ADMINS || '').split(/[\s,]+/).map(s => s.replace(/^@/, '').toLowerCase()).filter(Boolean));
+  const CHAT_ID = env.CHAT_ID && env.CHAT_ID !== '-' ? env.CHAT_ID : '';
+  const [OWNER, NAME] = REPO.split('/');
+  const PAGE_URL = env.PAGE_URL || `https://${OWNER.toLowerCase()}.github.io/${NAME}/`;
+  const log = (...a) => console.log(...a);
+
+  // ---------- Telegram ----------
+  async function tg(method, body) {
+    for (let n = 0; n < 3; n++) {
+      try {
+        const r = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const j = await r.json();
+        if (j.ok) return j.result;
+        if (j.parameters?.retry_after && j.parameters.retry_after < 10) { await sleep(j.parameters.retry_after * 1000); continue; }
+        log('Telegram', method, j.description);
+        return null;
+      } catch (e) { log('Telegram сеть', method, e.message); await sleep(1000); }
+    }
+    return null;
+  }
+  const send = (chat, text, extra = {}) => tg('sendMessage', { chat_id: chat, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...extra });
+  const inline = rows => ({ reply_markup: { inline_keyboard: rows } });
+  const ask = (chat, text, placeholder) => send(chat, text, { reply_markup: { force_reply: true, input_field_placeholder: placeholder } });
+
+  // ---------- GitHub ----------
+  const API = `https://api.github.com/repos/${REPO}/contents/`;
+  const gh = (path, opt = {}) => fetch(API + path, { ...opt, headers: { Authorization: 'Bearer ' + GH, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'sweaters-bracket-bot' } });
+  async function readFile(path) {
+    const r = await gh(`${path}?ref=${BRANCH}&t=${Date.now()}`);
+    if (r.status === 404) return { sha: null, text: null };
+    if (!r.ok) throw new Error(`GitHub ${r.status} при чтении ${path}`);
+    const j = await r.json();
+    return { sha: j.sha, text: dec8.decode(fromB64(j.content)) };
+  }
+  async function writeFile(path, text, sha, message) {
+    const body = { message, content: toB64(enc8.encode(text)), branch: BRANCH };
+    if (sha) body.sha = sha;
+    const r = await gh(path, { method: 'PUT', body: JSON.stringify(body) });
+    if (r.ok) return (await r.json()).content.sha;
+    if (r.status === 409 || r.status === 422) return null;
+    throw new Error(`GitHub ${r.status} при записи ${path}: ${(await r.text()).slice(0, 200)}`);
+  }
+
+  // ---------- капитаны (зашифрованы) ----------
+  let keyP = null;
+  const key = async () => keyP ||= crypto.subtle.importKey('raw', await sha256('players:' + TOKEN), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  async function encP(o) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await key(), enc8.encode(JSON.stringify(o))));
+    const out = new Uint8Array(12 + c.length); out.set(iv); out.set(c, 12);
+    return toB64(out) + '\n';
+  }
+  async function decP(t) {
+    const b = fromB64(t.trim());
+    return JSON.parse(dec8.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12) }, await key(), b.subarray(12))));
+  }
+  async function loadPlayers() {
+    const f = await readFile('players.enc');
+    let P = {};
+    if (f.text) try { P = await decP(f.text); } catch { log('players.enc не расшифровался (сменили токен бота?)'); }
+    return { P, sha: f.sha };
+  }
+  // change(P) меняет список капитанов; при гонке читаем заново и повторяем.
+  async function changePlayers(change, message) {
+    for (let n = 0; n < 4; n++) {
+      const { P, sha } = await loadPlayers();
+      change(P);
+      if (await writeFile('players.enc', await encP(P), sha, message)) return P;
+      await sleep(200 + Math.random() * 500);
+    }
+    throw new Error('Не получилось сохранить список капитанов');
+  }
+
+  // ---------- сетка ----------
+  async function loadBracket() { const f = await readFile('bracket.json'); return { S: clean(f.text ? JSON.parse(f.text) : null), sha: f.sha }; }
+
+  // Изменить сетку: свежая версия → change → рассадка по столам → коммит → рассылка. Возвращает текст ошибки или null.
+  async function commit(ctx, change, message) {
+    for (let n = 0; n < 5; n++) {
+      const { S: st, sha } = await loadBracket();
+      const err = change(st);
+      if (err) return err;
+      assign(st);
+      if (await writeFile('bracket.json', serialize(st), sha, message)) { ctx.S = st; await announce(st, ctx.P); return null; }
+      await sleep(300 + Math.random() * 700);
+    }
+    return 'Не получилось сохранить, попробуйте ещё раз.';
+  }
+
+  // Разослать новости о разнице между тем, что уже объявляли (bot-state.json), и next.
+  // Первым рассылает тот, кто успел записать bot-state.json, так что дублей нет.
+  async function announce(next, P) {
+    const f = await readFile('bot-state.json');
+    const txt = serialize(next);
+    if (f.text === txt) return;
+    if (!(await writeFile('bot-state.json', txt, f.sha, 'Бот: разослал новости'))) return;
+    const prev = f.text ? clean(JSON.parse(f.text)) : blank();
+    P ||= (await loadPlayers()).P;
+    const captainOf = name => Object.keys(P).find(k => P[k].team === name);
+    if (CHAT_ID) for (const m of news(f.text ? prev : null, next)) await send(CHAT_ID, m + `\n\n<a href="${esc(PAGE_URL)}">Сетка онлайн</a>`);
+    const Mp = compute(prev), Mn = compute(next);
+    for (const [t, id] of Object.entries(next.tables.on)) {
+      if (prev.tables.on[t] === id) continue;
+      const m = Mn[id];
+      for (const [me, opp] of [[m.A, m.B], [m.B, m.A]]) { const c = captainOf(me); if (c) await send(c, `🍺 Ваш матч! ${B('Стол ' + t)}\n${roundName(id)}: ${B(me)} против ${B(opp)}`); }
+    }
+    for (const id of ORDER) {
+      const a = Mp[id], b = Mn[id];
+      if (!b.ready || b.wi == null || (a.wi === b.wi && a.a === b.a && a.b === b.b && a.A === b.A && a.B === b.B)) continue;
+      const sc = b.a != null && b.b != null ? ` ${b.a}:${b.b}` : '';
+      for (const me of [b.A, b.B]) {
+        const c = captainOf(me); if (!c) continue;
+        await send(c, (me === b.win ? `✅ Победа${sc}! ` : `Поражение${sc}. `) + where(me, next));
+      }
+    }
+  }
+
+  // ---------- тексты ----------
+  function where(name, st) {
+    const M = compute(st);
+    if (!st.teams.includes(name)) return 'Команды нет в сетке.';
+    if (M['4-0'].win === name) return '🏆 Победитель турнира!';
+    for (const id of ORDER) {
+      const m = M[id];
+      if ((m.A === name || m.B === name) && m.ready && m.wi == null) {
+        const opp = m.A === name ? m.B : m.A, t = tableOf(st, id);
+        if (t) return `Играете сейчас: ${B('стол ' + t)}, ${roundName(id)}, против ${B(opp)}.`;
+        return `${roundName(id)} против ${B(opp)}. В очереди: ${queue(st, M).indexOf(id) + 1}-е место.`;
+      }
+    }
+    if (M['3rd'].win === name) return '🥉 Третье место!';
+    const lost = ORDER.find(id => M[id].lose === name && id !== '3-0' && id !== '3-1');
+    if (lost) return `Выбыли: ${roundName(lost)}, победила команда ${B(M[lost].win)}.`;
+    if (!Object.keys(st.res).length && st.regOpen) return 'Ждём окончания регистрации и жеребьёвки.';
+    return 'Ждёте соперника из предыдущего матча.';
+  }
+  function queueText(S, team) {
+    const M = compute(S), nx = queue(S, M);
+    let t = `${B('Столы')}\n`;
+    for (let i = 1; i <= S.tables.n; i++) { const id = S.tables.on[i]; t += `${i}. ` + (id ? `${esc(M[id].A)} — ${esc(M[id].B)}` : 'свободен') + '\n'; }
+    t += `\n${B('Очередь')}\n` + (nx.length ? nx.slice(0, 8).map((id, i) => `${i + 1}. ${esc(M[id].A)} — ${esc(M[id].B)} · ${roundName(id)}`).join('\n') + (nx.length > 8 ? `\n…и ещё ${nx.length - 8}` : '') : 'пусто');
+    if (team) t += `\n\n${B(team)}: ${where(team, S)}`;
+    return t;
+  }
+  function tableText(S) {
+    const M = compute(S);
+    const line = m => {
+      if (m.bye) return `${esc(m.A || m.B)} · свободный проход`;
+      if (!m.A && !m.B) return '—';
+      const sc = m.a != null && m.b != null ? ` ${m.a}:${m.b} ` : ' — ';
+      if (m.wi != null) return `${m.wi === 0 ? B(m.A) : esc(m.A)}${sc}${m.wi === 1 ? B(m.B) : esc(m.B)} ✅`;
+      const tb = tableOf(S, m.id);
+      return `${esc(m.A || '…')} — ${esc(m.B || '…')}` + (tb ? ` · стол ${tb}` : '');
+    };
+    let t = `${B(S.title)}\n`;
+    for (let r = 0; r < ROUNDS.length; r++) {
+      const ls = []; for (let i = 0; i < 16 >> r; i++) { const l = line(M[r + '-' + i]); if (l !== '—') ls.push(l); }
+      if (ls.length) t += `\n${B(ROUNDS[r])}\n${ls.join('\n')}\n`;
+      if (r === 3 && (M['3rd'].A || M['3rd'].B)) t += `\n${B('За 3-е место')}\n${line(M['3rd'])}\n`;
+    }
+    return t;
+  }
+
+  // ---------- клавиатуры ----------
+  const isAdmin = u => !!u?.username && ADMINS.has(u.username.toLowerCase());
+  function keyboard(u) {
+    const rows = [[{ text: '📝 Регистрация' }, { text: '🏆 Сетка' }], [{ text: '⏳ Очередь' }, { text: '👥 Моя команда' }]];
+    if (isAdmin(u)) rows.push([{ text: '✏️ Результат' }, { text: '📋 Таблица' }, { text: '⚙️ Управление' }]);
+    return { reply_markup: { keyboard: rows, resize_keyboard: true, is_persistent: true } };
+  }
+  function manageMenu(S) {
+    const n = S.teams.filter(Boolean).length, started = Object.keys(S.res).length > 0;
+    return inline([
+      [{ text: S.regOpen ? '🔒 Закрыть регистрацию' : '🔓 Открыть регистрацию', callback_data: 'reg' }],
+      [{ text: `🎲 Жеребьёвка (${n} команд)`, callback_data: 'draw?' }],
+      [{ text: '➖', callback_data: 'tb:-' }, { text: `Столов: ${S.tables.n}`, callback_data: 'noop' }, { text: '➕', callback_data: 'tb:+' }],
+      [{ text: started ? '👥 Команды' : '👥 Команды (удалить)', callback_data: 'teams' }]
+    ]);
+  }
+  function resultMenu(chat, S) {
+    const M = compute(S);
+    const live = Object.entries(S.tables.on).sort((a, b) => a[0] - b[0]).map(([t, id]) => [{ text: `Стол ${t}: ${M[id].A} — ${M[id].B}`.slice(0, 60), callback_data: 'm:' + id }]);
+    const rest = queue(S, M).slice(0, 8).map(id => [{ text: `${M[id].A} — ${M[id].B}`.slice(0, 60), callback_data: 'm:' + id }]);
+    const fix = [[{ text: 'Исправить сыгранный матч', callback_data: 'fix' }]];
+    if (!live.length && !rest.length) return send(chat, 'Сейчас нет матчей, где можно вписать результат.', inline(fix));
+    return send(chat, 'Какой матч закончился?', inline([...live, ...rest, ...fix]));
+  }
+
+  // ---------- сообщения ----------
+  async function onMessage(msg, ctx) {
+    const u = msg.from, uid = String(u.id), chat = msg.chat.id, text = (msg.text || '').trim();
+    if (msg.chat.type !== 'private') return;
+    const { S, P } = ctx, admin = isAdmin(u), team = P[uid]?.team || null;
+    const asked = msg.reply_to_message?.from?.is_bot ? msg.reply_to_message.text || '' : '';
+
+    if (asked.startsWith(ASK_REG) || asked.startsWith(ASK_RENAME)) return onTeamName(u, chat, text, asked.startsWith(ASK_RENAME), ctx);
+    if (asked.startsWith(ASK_SCORE) && admin) return onScore(u, chat, text, asked, ctx);
+
+    if (text === '/start' || text === '/menu') {
+      return send(chat, `Привет! Это бот турнира ${B(S.title)} · The Sweaters.\n\n` +
+        `📝 Регистрация: одна команда на один аккаунт.\n🏆 Сетка: открыть сайт с турнирной сеткой.\n⏳ Очередь: кто сейчас на столах и кто следующий.\n👥 Моя команда: где ваша команда сейчас.` +
+        (admin ? `\n\nВы админ: ✏️ Результат, 📋 Таблица, ⚙️ Управление.` : ''), keyboard(u));
+    }
+    if (text === '🏆 Сетка' || text === '/bracket') {
+      const M = compute(S); let cur = '';
+      for (const id of ORDER) if (M[id].ready && M[id].wi == null) { cur = `Сейчас идёт: ${B(roundName(id))}\n`; break; }
+      if (M['4-0'].win) cur = `🏆 Победитель: ${B(M['4-0'].win)}\n`;
+      return send(chat, cur + 'Сетка обновляется онлайн:', inline([[{ text: 'Открыть сетку', url: PAGE_URL }]]));
+    }
+    if (text === '⏳ Очередь' || text === '/queue') return send(chat, queueText(S, team));
+    if (text === '👥 Моя команда' || text === '/team') {
+      if (!team) return send(chat, S.regOpen ? 'Вы ещё не зарегистрировали команду. Нажмите 📝 Регистрация.' : 'У вас нет команды в этом турнире.');
+      return send(chat, `${B(team)}\n${where(team, S)}`, S.regOpen && !Object.keys(S.res).length ? inline([[{ text: '✏️ Переименовать', callback_data: 'rename' }, { text: '❌ Отменить регистрацию', callback_data: 'unreg?' }]]) : {});
+    }
+    if (text === '📝 Регистрация' || text === '/register') {
+      if (team) return send(chat, `Вы уже зарегистрировали команду ${B(team)}. С одного аккаунта можно только одну.`, S.regOpen ? inline([[{ text: '✏️ Переименовать', callback_data: 'rename' }, { text: '❌ Отменить', callback_data: 'unreg?' }]]) : {});
+      if (!S.regOpen) return send(chat, 'Регистрация закрыта.');
+      if (S.teams.filter(Boolean).length >= 32) return send(chat, 'Все 32 места заняты 😔');
+      return ask(chat, `${ASK_REG} Напишите название в ответ на это сообщение.`, 'Название команды');
+    }
+    if (admin && (text === '✏️ Результат' || text === '/result')) return resultMenu(chat, S);
+    if (admin && (text === '📋 Таблица' || text === '/table')) return send(chat, tableText(S), inline([[{ text: 'Открыть сетку', url: PAGE_URL }]]));
+    if (admin && (text === '⚙️ Управление' || text === '/admin')) return send(chat, `Регистрация ${S.regOpen ? 'открыта' : 'закрыта'}. Команд: ${S.teams.filter(Boolean).length}.`, manageMenu(S));
+    return send(chat, 'Выберите действие на клавиатуре внизу.', keyboard(u));
+  }
+
+  async function onTeamName(u, chat, name, rename, ctx) {
+    const uid = String(u.id);
+    name = name.replace(/\s+/g, ' ').trim();
+    if (!name || name.startsWith('/') || name.length < 2 || name.length > 40) return ask(chat, `${rename ? ASK_RENAME : ASK_REG} От 2 до 40 символов, попробуйте ещё раз.`, 'Название команды');
+    const old = ctx.P[uid]?.team || null;
+    if (!rename && old) return send(chat, `Вы уже зарегистрировали команду ${B(old)}.`);
+    if (rename && !old) return send(chat, 'Сначала зарегистрируйте команду.');
+    const err = await commit(ctx, st => {
+      if (!st.regOpen || Object.keys(st.res).length) return 'Регистрация уже закрыта.';
+      if (st.teams.some(t => t && t.toLowerCase() === name.toLowerCase() && t !== old)) return 'Такое название уже занято. Придумайте другое.';
+      if (old) { const i = st.teams.indexOf(old); if (i >= 0) { st.teams[i] = name; return; } }
+      const i = st.teams.findIndex(t => !t);
+      if (i < 0) return 'Все 32 места заняты 😔';
+      st.teams[i] = name;
+    }, old ? `Переименование: ${old} → ${name}` : `Регистрация: ${name}`);
+    if (err) return send(chat, err);
+    ctx.P = await changePlayers(P => { P[uid] = { team: name, user: u.username || '' }; }, old ? 'Капитан: переименование' : 'Капитан: регистрация');
+    log(old ? 'переименование' : 'регистрация', name);
+    return send(chat, old ? `Готово, теперь вы ${B(name)}.` : `✅ Команда ${B(name)} зарегистрирована! Мест занято: ${ctx.S.teams.filter(Boolean).length} из 32.\nКогда будет жеребьёвка и ваш матч, я напишу.`, keyboard(u));
+  }
+
+  async function onScore(u, chat, text, asked, ctx) {
+    const mm = asked.match(/\[(\d-\d+|3rd)\/([01])\]/);
+    if (!mm) return;
+    const id = mm[1], wi = +mm[2];
+    const nums = text.match(/\d+/g);
+    if (!nums || nums.length !== 2) return ask(chat, `${ASK_SCORE} [${id}/${wi}]: напишите двумя числами, например 10 7.`, '10 7');
+    let [w, l] = nums.map(Number); if (w < l) [w, l] = [l, w];
+    const m = compute(ctx.S)[id];
+    return saveResult(u, chat, id, wi, wi === 0 ? w : l, wi === 0 ? l : w, m, ctx);
+  }
+
+  async function saveResult(u, chat, id, wi, a, b, m0, ctx) {
+    if (!m0?.ready) return send(chat, 'Этот матч сейчас нельзя отметить.');
+    const err = await commit(ctx, st => {
+      const m = compute(st)[id];
+      if (m.A !== m0.A || m.B !== m0.B) return 'Пара в этом матче изменилась, откройте ✏️ Результат заново.';
+      st.res[id] = { a, b, w: wi };
+    }, `${roundName(id)}: ${m0.A} ${a ?? '-'}:${b ?? '-'} ${m0.B} (бот, @${u.username || u.id})`);
+    if (err) return send(chat, err);
+    const m = compute(ctx.S)[id];
+    log('результат', id, m.A, a, b, m.B);
+    return send(chat, `Записал: ${m.wi === 0 ? B(m.A) : esc(m.A)} ${a != null ? a + ':' + b : '—'} ${m.wi === 1 ? B(m.B) : esc(m.B)}`, inline([[{ text: '✏️ Следующий результат', callback_data: 'res' }]]));
+  }
+
+  // ---------- кнопки ----------
+  async function onCallback(q, ctx) {
+    const u = q.from, uid = String(u.id), chat = q.message?.chat.id, d = q.data || '', admin = isAdmin(u);
+    await tg('answerCallbackQuery', { callback_query_id: q.id });
+    if (!chat || d === 'noop') return;
+    const { S } = ctx, team = ctx.P[uid]?.team;
+    if (d === 'rename') return S.regOpen ? ask(chat, `${ASK_RENAME} Напишите в ответ на это сообщение.`, 'Название команды') : send(chat, 'Регистрация закрыта.');
+    if (d === 'unreg?') return team && send(chat, `Точно отменить регистрацию ${B(team)}?`, inline([[{ text: 'Да, отменить', callback_data: 'unreg!' }, { text: 'Нет', callback_data: 'noop' }]]));
+    if (d === 'unreg!') {
+      if (!team) return;
+      const err = await commit(ctx, st => { if (Object.keys(st.res).length) return 'Турнир уже начался.'; const i = st.teams.indexOf(team); if (i >= 0) st.teams[i] = ''; }, `Отмена регистрации: ${team}`);
+      if (err) return send(chat, err);
+      ctx.P = await changePlayers(P => { delete P[uid]; }, 'Капитан: отмена');
+      return send(chat, `Регистрация ${B(team)} отменена.`);
+    }
+    if (!admin) return;
+
+    if (d === 'res') return resultMenu(chat, S);
+    if (d === 'fix') {
+      const M = compute(S);
+      const done = ORDER.filter(id => M[id].ready && M[id].wi != null).slice(-10).reverse();
+      if (!done.length) return send(chat, 'Сыгранных матчей пока нет.');
+      return send(chat, 'Какой матч исправить? (последние 10)', inline(done.map(id => [{ text: `${M[id].A} ${M[id].a ?? ''}:${M[id].b ?? ''} ${M[id].B}`.slice(0, 60), callback_data: 'm:' + id }])));
+    }
+    if (d.startsWith('m:')) {
+      const id = d.slice(2), m = compute(S)[id];
+      if (!m?.ready) return send(chat, 'Этот матч сейчас нельзя отметить.');
+      return send(chat, `${roundName(id)}: ${B(m.A)} — ${B(m.B)}\nКто победил?`, inline([[{ text: '🏆 ' + m.A, callback_data: `w:${id}:0` }], [{ text: '🏆 ' + m.B, callback_data: `w:${id}:1` }], ...(m.wi != null ? [[{ text: '↩️ Стереть результат', callback_data: `clr:${id}` }]] : [])]));
+    }
+    if (d.startsWith('w:')) {
+      const [, id, w] = d.split(':'), m = compute(S)[id], wi = +w;
+      if (!m?.ready) return send(chat, 'Этот матч сейчас нельзя отметить.');
+      await ask(chat, `${ASK_SCORE} [${id}/${wi}]: победила ${wi ? m.B : m.A}. Напишите счёт в ответ, например 10 7.`, '10 7');
+      return send(chat, 'Или без счёта:', inline([[{ text: 'Сохранить без счёта', callback_data: `ns:${id}:${wi}` }]]));
+    }
+    if (d.startsWith('ns:')) { const [, id, w] = d.split(':'); return saveResult(u, chat, id, +w, null, null, compute(S)[id], ctx); }
+    if (d.startsWith('clr:')) {
+      const id = d.slice(4), m = compute(S)[id];
+      const err = await commit(ctx, st => { delete st.res[id]; }, `${roundName(id)}: стёрт результат ${m.A} — ${m.B} (бот)`);
+      return send(chat, err || 'Результат стёрт, матч снова в очереди.');
+    }
+    if (d === 'reg') { const err = await commit(ctx, st => { st.regOpen = !st.regOpen; }, 'Регистрация: переключение'); return send(chat, err || `Регистрация ${ctx.S.regOpen ? 'открыта' : 'закрыта'}.`, manageMenu(ctx.S)); }
+    if (d.startsWith('tb:')) { const err = await commit(ctx, st => { st.tables.n = Math.min(16, Math.max(1, st.tables.n + (d === 'tb:+' ? 1 : -1))); }, 'Количество столов'); return send(chat, err || `Столов: ${ctx.S.tables.n}.`, manageMenu(ctx.S)); }
+    if (d === 'draw?') {
+      const n = S.teams.filter(Boolean).length;
+      if (n < 2) return send(chat, 'Для жеребьёвки нужно хотя бы 2 команды.');
+      const nums = [1, 2, 3, 4, 5, 6, 7, 8].map(k => ({ text: (k === S.tables.n ? '• ' : '') + k, callback_data: 'draw!' + k }));
+      return send(chat, `Жеребьёвка для ${n} команд. Регистрация закроется${Object.keys(S.res).length ? ', а ВСЕ результаты сотрутся' : ''}.\n\n${B('Сколько столов будет на турнире?')} Нажмите число, и жеребьёвка начнётся.`, inline([nums.slice(0, 4), nums.slice(4), [{ text: 'Отмена', callback_data: 'noop' }]]));
+    }
+    if (d.startsWith('draw!')) {
+      const k = Math.min(16, Math.max(1, +d.slice(5) || S.tables.n));
+      const err = await commit(ctx, st => { st.teams = draw(st.teams); st.res = {}; st.tables.on = {}; st.tables.n = k; st.regOpen = false; }, `Жеребьёвка (бот), столов: ${k}`);
+      if (err) return send(chat, err);
+      log('жеребьёвка');
+      return send(chat, `🎲 Готово! Столов: ${k}. Первые матчи уже рассажены, капитаны получили сообщения. Количество столов можно поменять в ⚙️ Управление.`, inline([[{ text: 'Открыть сетку', url: PAGE_URL }]]));
+    }
+    if (d === 'teams') {
+      const started = Object.keys(S.res).length > 0;
+      const list = S.teams.map((t, i) => [t, i]).filter(([t]) => t);
+      const capOf = t => { const c = Object.keys(ctx.P).find(k => ctx.P[k].team === t); return c && ctx.P[c].user ? ' · @' + ctx.P[c].user : ''; };
+      const txt = `${B('Команды')} (${list.length})\n` + (list.map(([t], k) => `${k + 1}. ${esc(t)}${esc(capOf(t))}`).join('\n') || 'пока никого');
+      return send(chat, txt, started || !list.length ? {} : inline(list.map(([t, i]) => [{ text: '❌ ' + t, callback_data: 'rm?' + i }])));
+    }
+    if (d.startsWith('rm?')) {
+      const i = +d.slice(3), t = S.teams[i]; if (!t) return;
+      return send(chat, `Удалить команду ${B(t)}?`, inline([[{ text: 'Да, удалить', callback_data: `rm!${i}:${hex(await sha256(t)).slice(0, 12)}` }, { text: 'Нет', callback_data: 'noop' }]]));
+    }
+    if (d.startsWith('rm!')) {
+      const [i, h] = d.slice(3).split(':'), full = S.teams[+i];
+      if (!full || hex(await sha256(full)).slice(0, 12) !== h) return send(chat, 'Список изменился, откройте его заново.');
+      const e2 = await commit(ctx, st => { if (st.teams[+i] !== full) return 'Список изменился, откройте его заново.'; st.teams[+i] = ''; }, `Админ удалил команду ${full}`);
+      if (e2) return send(chat, e2);
+      const c = Object.keys(ctx.P).find(k => ctx.P[k].team === full);
+      if (c) { ctx.P = await changePlayers(P => { delete P[c]; }, 'Капитан: удалён админом'); await send(c, `Ваша команда ${B(full)} удалена из турнира организатором.`); }
+      return send(chat, `Команда ${B(full)} удалена.`);
+    }
+  }
+
+  return {
+    // Одно обновление от Telegram (вебхук).
+    async handleUpdate(up) {
+      const ctx = { S: (await loadBracket()).S, P: (await loadPlayers()).P };
+      try {
+        if (up.message) await onMessage(up.message, ctx);
+        else if (up.callback_query) await onCallback(up.callback_query, ctx);
+      } catch (e) {
+        log('ошибка', e.stack || e.message);
+        const c = up.message?.chat.id || up.callback_query?.message?.chat.id;
+        if (c) await send(c, 'Что-то пошло не так, попробуйте ещё раз.');
+      }
+    },
+    // Раз в минуту: подхватить изменения с сайта, рассадить по столам, разослать новости.
+    async sync() {
+      const { S } = await loadBracket();
+      const probe = clone(S); assign(probe);
+      if (serialize(probe) !== serialize(S)) await commit({}, () => {}, 'Очередь: рассадка по столам');
+      else await announce(S);
+    },
+    // Подключить вебхук к адресу воркера.
+    async setup(url) {
+      const hook = await tg('setWebhook', { url, secret_token: await webhookSecret(TOKEN), allowed_updates: ['message', 'callback_query'], drop_pending_updates: false });
+      await tg('setMyCommands', { commands: [
+        { command: 'start', description: 'Меню' }, { command: 'register', description: 'Зарегистрировать команду' },
+        { command: 'bracket', description: 'Турнирная сетка' }, { command: 'queue', description: 'Очередь и столы' }, { command: 'team', description: 'Моя команда' }] });
+      const me = await tg('getMe', {});
+      return { ok: !!hook, bot: me?.username, webhook: url, repo: `${REPO}@${BRANCH}`, admins: [...ADMINS] };
+    }
+  };
+}
