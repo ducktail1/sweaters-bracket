@@ -3,7 +3,7 @@ export const ROUNDS = ['1/16 финала', '1/8 финала', 'Четверт�
 export const R = ROUNDS.length;
 
 export function blank() {
-  return { title: 'Турнирная сетка', teams: Array.from({ length: 32 }, (_, i) => 'Команда ' + (i + 1)), res: {} };
+  return { title: 'Турнирная сетка', teams: Array(32).fill(''), res: {}, regOpen: true, tables: { n: 4, on: {} } };
 }
 
 const num = v => (v === '' || v == null || isNaN(+v) ? null : Math.max(0, Math.floor(+v)));
@@ -13,6 +13,12 @@ export function clean(x) {
   if (!x || typeof x !== 'object') return o;
   if (typeof x.title === 'string') o.title = x.title.slice(0, 80);
   if (Array.isArray(x.teams)) o.teams = Array.from({ length: 32 }, (_, i) => (typeof x.teams[i] === 'string' ? x.teams[i].slice(0, 60) : ''));
+  if (typeof x.regOpen === 'boolean') o.regOpen = x.regOpen;
+  if (x.tables && typeof x.tables === 'object') {
+    o.tables.n = Math.min(16, Math.max(1, Math.floor(+x.tables.n) || 4));
+    const on = x.tables.on && typeof x.tables.on === 'object' ? x.tables.on : {};
+    for (const k in on) if (+k >= 1 && +k <= o.tables.n && /^(\d-\d+|3rd)$/.test(on[k])) o.tables.on[+k] = on[k];
+  }
   if (x.res && typeof x.res === 'object')
     for (const k in x.res) {
       const r = x.res[k];
@@ -67,5 +73,42 @@ export function serialize(S) {
   });
   const res = keys.map(k => '    ' + JSON.stringify(k) + ': ' + JSON.stringify(S.res[k])).join(',\n');
   return '{\n  "title": ' + JSON.stringify(S.title) + ',\n  "teams": [\n' +
-    S.teams.map(t => '    ' + JSON.stringify(t)).join(',\n') + '\n  ],\n  "res": {' + (res ? '\n' + res + '\n  ' : '') + '}\n}\n';
+    S.teams.map(t => '    ' + JSON.stringify(t)).join(',\n') + '\n  ],\n  "regOpen": ' + JSON.stringify(S.regOpen ?? true) +
+    ',\n  "tables": ' + JSON.stringify(S.tables ?? { n: 4, on: {} }) +
+    ',\n  "res": {' + (res ? '\n' + res + '\n  ' : '') + '}\n}\n';
+}
+
+// Порядок игры: раунд за раундом, матч за 3-е место перед финалом.
+export const ORDER = (() => {
+  const o = [];
+  for (let r = 0; r < R - 1; r++) for (let i = 0; i < 16 >> r; i++) o.push(r + '-' + i);
+  return [...o, '3rd', '4-0'];
+})();
+
+// Матчи, которые можно играть сейчас и которые ещё не на столе.
+export function queue(S, M = compute(S)) {
+  const busy = new Set(Object.values(S.tables.on));
+  return ORDER.filter(id => M[id].ready && M[id].wi == null && !busy.has(id));
+}
+
+// Освобождает столы с сыгранными матчами и сажает следующих из очереди. Возвращает [[стол, матч], …] новых.
+export function assign(S) {
+  if (S.regOpen) { S.tables.on = {}; return []; } // до жеребьёвки за столы не сажаем
+  const M = compute(S), on = S.tables.on, added = [];
+  for (const k in on) { const m = M[on[k]]; if (!m || !m.ready || m.wi != null || +k > S.tables.n) delete on[k]; }
+  const q = queue(S, M);
+  for (let t = 1; t <= S.tables.n && q.length; t++) if (!on[t]) { on[t] = q.shift(); added.push([t, on[t]]); }
+  return added;
+}
+
+export function tableOf(S, id) { for (const k in S.tables.on) if (S.tables.on[k] === id) return +k; return null; }
+
+// Пустые места равномерно: сначала по одной команде в каждую пару, потом вторые.
+export function draw(names) {
+  const l = names.map(x => x.trim()).filter(Boolean).slice(0, 32);
+  for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
+  const out = Array(32).fill(''); let k = 0;
+  for (let i = 0; i < 32 && k < l.length; i += 2) out[i] = l[k++];
+  for (let i = 1; i < 32 && k < l.length; i += 2) out[i] = l[k++];
+  return out;
 }

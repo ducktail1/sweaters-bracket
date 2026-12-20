@@ -76,6 +76,12 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
 #err{color:#ff6b7a;font-size:14px;margin:0}
 @media(max-width:600px){#find{width:100%}.tools{width:100%}.brand img{height:84px}}
 .sync{display:inline-block;width:9px;height:9px;border-radius:50%;background:#3c3;margin-right:6px;vertical-align:1px}.sync.off{background:#888}.sync.busy{background:#ffbf00}
+.live{display:flex;flex-wrap:wrap;gap:8px;padding:6px 0 4px}
+.q{background:var(--card);border:2px solid var(--acc);border-radius:6px;padding:6px 12px;font-size:14px;font-weight:600}
+.q.nx{border-color:var(--line);font-weight:400;color:var(--mut)}
+.qt{display:inline-block;margin-right:8px;font-weight:700;color:var(--acc)}.q.nx .qt{color:var(--ink)}
+.m{position:relative}.m.live{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.tb{position:absolute;right:40px;top:-1px;background:var(--acc);color:#fff;font-size:11px;font-weight:700;padding:1px 6px;border-radius:0 0 4px 4px;z-index:1}
 </style>
 </head>
 <body data-skin="cup">
@@ -99,6 +105,7 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
 <main class="wrap">
   <div id="status"><span class="sync off" id="dot"></span><span id="stText">Загружаю сетку…</span></div>
   <div class="champ" id="champ" hidden><span class="lbl">Победитель турнира</span><span class="nm" id="champName"></span></div>
+  <div class="live" id="live" hidden></div>
   <div class="board"><div class="rounds" id="rounds"></div></div>
   <p class="note" id="note">Сетка обновляется сама каждые 20 секунд.</p>
 </main>

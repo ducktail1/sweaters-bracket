@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName } from './bracket.js';
+import { blank, clean, compute, serialize, ROUNDS, roundName, assign, queue, tableOf, draw } from './bracket.js';
 
 // Где лежит bracket.json. На github.io берётся из адреса страницы.
 const host = location.hostname.match(/^([^.]+)\.github\.io$/);
@@ -24,10 +24,12 @@ function box(m, label) {
   const st = i => (m.wi == null ? '' : m.wi === i ? 'w' : 'l');
   const inner = m.bye ? team(m.A || m.B, '', 'w') + team(null, '', 'e')
     : team(m.A, m.a, m.A ? st(0) : 'e') + team(m.B, m.b, m.B ? st(1) : 'e');
-  const al = esc(`${label}: ${m.A || 'ожидается'} против ${m.B || 'ожидается'}`);
+  const tb = tableOf(S, m.id);
+  const al = esc(`${label}: ${m.A || 'ожидается'} против ${m.B || 'ожидается'}` + (tb ? `, стол ${tb}` : ''));
+  const tag = tb ? `<div class="tb">Стол ${tb}</div>` : '';
   return token && m.ready
-    ? `<button class="m${m.wi != null ? ' done' : ''}" data-id="${m.id}" aria-label="${al}">${inner}</button>`
-    : `<div class="m${m.wi != null ? ' done' : ''}" aria-label="${al}">${inner}</div>`;
+    ? `<button class="m${m.wi != null ? ' done' : ''}${tb ? ' live' : ''}" data-id="${m.id}" aria-label="${al}">${tag}${inner}</button>`
+    : `<div class="m${m.wi != null ? ' done' : ''}${tb ? ' live' : ''}" aria-label="${al}">${tag}${inner}</div>`;
 }
 function render() {
   M = compute(S);
@@ -49,6 +51,11 @@ function render() {
     ${t.win ? `<div class="cup" style="border-color:var(--line)"><div class="lbl">3-е место</div><div class="nm" style="font-size:18px">${esc(t.win)}</div></div>` : ''}
   </div></div>`;
   $('rounds').innerHTML = h;
+  const on = Object.entries(S.tables.on).sort((a, b) => a[0] - b[0]);
+  const nx = queue(S, M).slice(0, 4);
+  $('live').hidden = !on.length && !nx.length;
+  $('live').innerHTML = on.map(([t, id]) => `<div class="q"><span class="qt">Стол ${t}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('') +
+    nx.map((id, i) => `<div class="q nx"><span class="qt">${i ? 'Потом' : 'Следующие'}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('');
   $('champ').hidden = !f.win; $('champName').textContent = f.win || '';
   $('editTeams').hidden = !token;
   $('undo').hidden = !token || !hist.length;
@@ -63,7 +70,7 @@ function status(msg, kind) {
   for (let r = 0; r < ROUNDS.length && cur == null; r++) for (let i = 0; i < (16 >> r); i++) { const m = M[r + '-' + i]; if (m.ready && m.wi == null) { cur = r; break; } }
   const f = M['4-0'];
   $('dot').className = 'sync' + (kind === 'busy' ? ' busy' : kind === 'off' || !loaded ? ' off' : '');
-  $('stText').innerHTML = msg ? esc(msg) : f?.win ? '<b>Турнир завершён.</b>' : cur != null ? `Сейчас идёт: <b>${ROUNDS[cur]}</b>` : '';
+  $('stText').innerHTML = msg ? esc(msg) : S.regOpen ? `Идёт регистрация: <b>${S.teams.filter(Boolean).length} из 32</b> команд. Пары появятся после жеребьёвки.` : f?.win ? '<b>Турнир завершён.</b>' : cur != null ? `Сейчас идёт: <b>${ROUNDS[cur]}</b>` : '';
 }
 
 // ---------- чтение ----------
@@ -100,6 +107,7 @@ async function commit(change, message) {
       const { sha, S: remote } = await readRemote();
       const before = JSON.parse(JSON.stringify(remote));
       change(remote);
+      assign(remote);
       const body = { message, content: b64e(serialize(remote)), branch: BRANCH };
       if (sha) body.sha = sha;
       const r = await gh(API, { method: 'PUT', body: JSON.stringify(body) });
@@ -157,22 +165,15 @@ function countT() {
 $('editTeams').onclick = () => { $('tName').value = S.title; $('tList').value = S.teams.join('\n').replace(/\n+$/, ''); $('tErr').textContent = ''; countT(); $('dlgT').showModal(); };
 $('tList').addEventListener('input', countT);
 $('tCancel').onclick = () => $('dlgT').close();
-$('tShuffle').onclick = () => {
-  const l = $('tList').value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 32);
-  for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
-  const out = Array(32).fill(''); let k = 0;
-  for (let i = 0; i < 32 && k < l.length; i += 2) out[i] = l[k++];
-  for (let i = 1; i < 32 && k < l.length; i += 2) out[i] = l[k++];
-  $('tList').value = out.join('\n').replace(/\n+$/, ''); countT();
-};
+$('tShuffle').onclick = () => { $('tList').value = draw($('tList').value.split('\n')).join('\n').replace(/\n+$/, ''); countT(); };
 $('fT').addEventListener('submit', async e => {
   e.preventDefault();
   const l = $('tList').value.split('\n');
   const teams = Array.from({ length: 32 }, (_, i) => (l[i] || '').trim().slice(0, 60));
   const title = $('tName').value.trim().slice(0, 80) || 'Турнирная сетка';
   const ok = await commit(st => {
-    if (teams.some((x, i) => x !== st.teams[i])) st.res = {};
-    st.teams = teams; st.title = title;
+    if (teams.some((x, i) => x !== st.teams[i])) { st.res = {}; st.tables.on = {}; }
+    st.teams = teams; st.title = title; st.regOpen = false;
   }, 'Команды и жеребьёвка');
   if (ok) $('dlgT').close(); else $('tErr').textContent = $('stText').textContent;
 });
