@@ -21,11 +21,11 @@
 1. GitHub Pages: Settings → Pages → Deploy from a branch → `main`, `/ (root)`. Репозиторий должен быть публичным.
 2. Cloudflare: зарегистрироваться, в Workers & Pages выбрать поддомен `*.workers.dev`. My Profile → API Tokens → Create Token → шаблон «Edit Cloudflare Workers». Account ID — на главной странице Workers.
 3. GitHub → Settings → Secrets and variables → Actions:
-   - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `TELEGRAM_TOKEN` (от @BotFather), `BOT_GITHUB_TOKEN` (fine-grained токен только на этот репозиторий, Contents: Read and write).
+   - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `TELEGRAM_TOKEN` (от @BotFather), `BOT_GITHUB_TOKEN` (fine-grained токен только на этот репозиторий, Contents: Read and write), `ADMIN_PASSWORD` (пароль организатора для сайта).
    - Variables: `ADMINS` — ники админов через запятую без @; `CHAT_ID` — чат/канал для общих новостей (необязательно).
 4. Actions → «Бот → Cloudflare Workers» → Run workflow. Шаг деплоя сам подключит вебхук (или откройте `https://sweaters-bracket-bot.<поддомен>.workers.dev/setup`).
 
 Сменили админов — поменяйте `ADMINS` и снова Run workflow.
 
 ## Организатор на сайте
-Кнопка «Организатор» → тот же `BOT_GITHUB_TOKEN`. Можно вписывать счёт и делать жеребьёвку прямо на сайте.
+Кнопка «Организатор» → пароль `ADMIN_PASSWORD`. Сайт отправляет изменения в воркер (`/api`), а тот коммитит их своим токеном, так что GitHub-токен в браузер не попадает. Адрес воркера деплой сам записывает в `config.json`.

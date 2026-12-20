@@ -1,19 +1,15 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, assign, queue, tableOf, draw } from './bracket.js';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw } from './bracket.js';
 
-// Где лежит bracket.json. На github.io берётся из адреса страницы.
-const host = location.hostname.match(/^([^.]+)\.github\.io$/);
-const OWNER = host ? host[1] : 'ducktail1';
-const REPO = host ? (location.pathname.split('/')[1] || OWNER + '.github.io') : 'sweaters-bracket';
 const FILE = 'bracket.json';
-const BRANCH = 'main'; // ветка, с которой работает GitHub Pages
-const API = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${FILE}`;
-const TK = 'sweaters-bracket-token';
+const TK = 'sweaters-bracket-password';
+// Адрес воркера с API организатора лежит в config.json (его записывает деплой бота).
+let API_URL = '';
 
 const $ = i => document.getElementById(i);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
 
-let S = blank(), M = {}, token = store.get(TK), loaded = false, busy = false, q = '', hist = [], lastOk = 0;
+let S = blank(), M = {}, token = store.get(TK) /* пароль организатора */, loaded = false, busy = false, q = '', hist = [], lastOk = 0;
 
 // ---------- отрисовка ----------
 function team(name, score, cls) {
@@ -52,16 +48,17 @@ function render() {
   </div></div>`;
   $('rounds').innerHTML = h;
   const on = Object.entries(S.tables.on).sort((a, b) => a[0] - b[0]);
-  const nx = queue(S, M).slice(0, 4);
+  const nx = S.regOpen ? [] : queue(S, M).slice(0, 4);
   $('live').hidden = !on.length && !nx.length;
   $('live').innerHTML = on.map(([t, id]) => `<div class="q"><span class="qt">Стол ${t}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('') +
     nx.map((id, i) => `<div class="q nx"><span class="qt">${i ? 'Потом' : 'Следующие'}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('');
   $('champ').hidden = !f.win; $('champName').textContent = f.win || '';
   $('editTeams').hidden = !token;
+  $('addTeam').hidden = !token || !S.regOpen;
+  $('login').hidden = !token;
   $('undo').hidden = !token || !hist.length;
-  $('login').textContent = token ? 'Организатор ✓' : 'Организатор';
   $('note').textContent = token
-    ? 'Нажмите на матч, чтобы вписать счёт. Победитель проходит дальше сам. При ничьей отметьте, кто прошёл. Сохранение уходит в GitHub, зрители увидят его примерно через минуту.'
+    ? 'Нажмите на матч, чтобы вписать счёт. Победитель проходит дальше сам. При ничьей отметьте, кто прошёл. Зрители увидят изменение примерно через минуту.'
     : 'Сетка обновляется сама каждые 20 секунд.';
   status();
 }
@@ -86,38 +83,29 @@ async function pull() {
   } catch (e) { if (!loaded) { loaded = true; render(); } status('Нет связи, показываю последнюю загруженную сетку', 'off'); }
 }
 
-// ---------- запись в GitHub ----------
-const b64e = s => { const u = new TextEncoder().encode(s); let b = ''; for (let i = 0; i < u.length; i += 0x8000) b += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(b); };
-const b64d = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\\n/g, '')), c => c.charCodeAt(0)));
-const gh = (url, opt = {}) => fetch(url, { ...opt, headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opt.headers || {}) }, cache: 'no-store' });
-
-async function readRemote() {
-  const r = await gh(API + '?ref=' + BRANCH + '&t=' + Date.now());
-  if (r.status === 404) return { sha: null, S: blank() };
-  if (!r.ok) throw new Error(r.status === 401 ? 'Токен не подходит' : 'GitHub ответил ' + r.status);
-  const j = await r.json();
-  return { sha: j.sha, S: clean(JSON.parse(b64d(j.content))) };
+// ---------- запись через воркер ----------
+async function call(op, password = token) {
+  if (!API_URL) throw new Error('Бот ещё не подключён: нет адреса API в config.json');
+  let r;
+  try { r = await fetch(API_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password, op }) }); }
+  catch { throw new Error('Нет связи с ботом'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Ошибка ' + r.status);
+  return j;
 }
-
-// change(state) меняет копию свежего состояния. При конфликте читаем заново и повторяем.
-async function commit(change, message) {
+async function commit(op) {
   busy = true; status('Сохраняю…', 'busy');
   try {
-    for (let n = 0; n < 4; n++) {
-      const { sha, S: remote } = await readRemote();
-      const before = JSON.parse(JSON.stringify(remote));
-      change(remote);
-      assign(remote);
-      const body = { message, content: b64e(serialize(remote)), branch: BRANCH };
-      if (sha) body.sha = sha;
-      const r = await gh(API, { method: 'PUT', body: JSON.stringify(body) });
-      if (r.ok) { hist.push(before); if (hist.length > 30) hist.shift(); S = remote; lastOk = Date.now(); render(); status('Сохранено'); return true; }
-      if (r.status === 409 || r.status === 422) continue;
-      throw new Error(r.status === 401 || r.status === 403 ? 'Нет прав на запись: проверьте токен' : 'GitHub ответил ' + r.status);
-    }
-    throw new Error('Не удалось сохранить: кто-то сохраняет одновременно. Попробуйте ещё раз.');
-  } catch (e) { status(e.message, 'off'); return false; }
-  finally { busy = false; }
+    const before = JSON.parse(JSON.stringify(S));
+    const j = await call(op);
+    if (op.type !== 'restore') { hist.push(before); if (hist.length > 30) hist.shift(); }
+    if (j.state) S = clean(j.state);
+    lastOk = Date.now(); render(); status('Сохранено');
+    return true;
+  } catch (e) {
+    if (/пароль/i.test(e.message)) { token = null; store.set(TK, null); render(); }
+    status(e.message, 'off'); return false;
+  } finally { busy = false; }
 }
 
 // ---------- матч ----------
@@ -136,14 +124,10 @@ $('rounds').addEventListener('click', e => {
 $('mCancel').onclick = () => $('dlgM').close();
 const num = v => (v === '' || isNaN(+v) ? null : Math.max(0, Math.floor(+v)));
 async function saveMatch(val) {
-  const m = cur, label = val ? `${m.A} ${val.a ?? '-'}:${val.b ?? '-'} ${m.B}` : `очищен матч ${m.A} — ${m.B}`;
+  const m = cur;
   $('mSave').disabled = true;
   // Сохраняем по составу команд: если сетка у кого-то уже поменялась, не пишем счёт в чужой матч.
-  const ok = await commit(st => {
-    const c = compute(st)[m.id];
-    if (c.A !== m.A || c.B !== m.B) throw new Error('Пара в этом матче уже изменилась, обновите страницу');
-    if (val) st.res[m.id] = val; else delete st.res[m.id];
-  }, `${roundName(m.id)}: ${label}`);
+  const ok = await commit({ type: 'result', id: m.id, A: m.A, B: m.B, val });
   $('mSave').disabled = false;
   if (ok) $('dlgM').close(); else $('err').textContent = $('stText').textContent;
 }
@@ -171,35 +155,41 @@ $('fT').addEventListener('submit', async e => {
   const l = $('tList').value.split('\n');
   const teams = Array.from({ length: 32 }, (_, i) => (l[i] || '').trim().slice(0, 60));
   const title = $('tName').value.trim().slice(0, 80) || 'Турнирная сетка';
-  const ok = await commit(st => {
-    if (teams.some((x, i) => x !== st.teams[i])) { st.res = {}; st.tables.on = {}; }
-    st.teams = teams; st.title = title; st.regOpen = false;
-  }, 'Команды и жеребьёвка');
+  const ok = await commit({ type: 'teams', title, teams });
   if (ok) $('dlgT').close(); else $('tErr').textContent = $('stText').textContent;
 });
 $('undo').onclick = async () => {
   const p = hist[hist.length - 1]; if (!p || busy) return;
-  const ok = await commit(st => { st.title = p.title; st.teams = p.teams; st.res = p.res; }, 'Отмена последнего изменения');
-  if (ok) { hist.pop(); hist.pop(); render(); }
+  const ok = await commit({ type: 'restore', state: p });
+  if (ok) { hist.pop(); render(); }
 };
+$('addTeam').onclick = () => { $('aName').value = ''; $('aErr').textContent = `Свободно мест: ${S.teams.filter(t => !t).length}. Регистрация в боте останется открытой.`; $('dlgA').showModal(); $('aName').focus(); };
+$('aCancel').onclick = () => $('dlgA').close();
+$('fA').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('aName').value.replace(/\s+/g, ' ').trim();
+  if (name.length < 2) return ($('aErr').textContent = 'Название от 2 до 40 символов.');
+  const ok = await commit({ type: 'add', name });
+  if (ok) { $('aName').value = ''; $('aErr').textContent = `Добавлена «${name}». Можно ввести следующую.`; $('aName').focus(); }
+  else $('aErr').textContent = $('stText').textContent;
+});
 $('find').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); render(); });
 
 // ---------- вход ----------
+// Вход организатора спрятан: нажатие на логотип.
+$('logo').addEventListener('click', () => $('login').onclick());
 $('login').onclick = () => { $('tok').value = ''; $('lErr').textContent = ''; $('lOut').hidden = !token; $('dlgL').showModal(); $('tok').focus(); };
 $('lCancel').onclick = () => $('dlgL').close();
 $('lOut').onclick = () => { token = null; store.set(TK, null); hist = []; $('dlgL').close(); render(); };
 $('fL').addEventListener('submit', async e => {
   e.preventDefault();
-  const t = $('tok').value.trim(); if (!t) return;
-  const old = token; token = t;
-  try {
-    const r = await gh(`https://api.github.com/repos/${OWNER}/${REPO}`);
-    const j = r.ok ? await r.json() : null;
-    if (!j?.permissions?.push) throw new Error();
-    store.set(TK, t); $('dlgL').close(); render();
-  } catch { token = old; $('lErr').textContent = 'Этот токен не даёт записи в ' + OWNER + '/' + REPO + '.'; }
+  const t = $('tok').value; if (!t) return;
+  $('lErr').textContent = 'Проверяю…';
+  try { await call({ type: 'login' }, t); token = t; store.set(TK, t); $('dlgL').close(); render(); }
+  catch (err) { $('lErr').textContent = err.message; }
 });
 
+fetch('config.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).then(c => { if (typeof c.api === 'string' && c.api.startsWith('https://')) API_URL = c.api.replace(/\/$/, '') + '/api'; }).catch(() => {});
 render();
 pull();
 setInterval(pull, 20000);

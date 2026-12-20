@@ -20,7 +20,7 @@ header{border-bottom:6px solid var(--acc)}
 .top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:16px 20px}
 .brand{display:flex;align-items:center;gap:18px}
 .brand img{height:118px;width:auto}
-.lg1{display:block}
+.lg1{display:block;cursor:default;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 h1{margin:0;font:var(--tw) clamp(30px,4.6vw,50px)/1.15 var(--tf)}
 #sub{margin:6px 0 0;font-size:16px;opacity:.85}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -88,7 +88,7 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
 <header>
   <div class="wrap top">
     <div class="brand">
-      <img class="lg1" src="logo.png" alt="The Sweaters">
+      <img class="lg1" id="logo" src="logo.png" alt="The Sweaters">
       <div>
         <h1 id="ttl">Турнирная сетка</h1>
         <p id="sub">Moscow Beer Pong Club · 32 команды</p>
@@ -96,9 +96,10 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
     </div>
     <div class="tools">
       <input id="find" type="search" placeholder="Найти команду" aria-label="Найти команду">
-      <button id="editTeams" class="solid" hidden>Команды и жеребьёвка</button>
+      <button id="addTeam" class="solid" hidden>Добавить команду</button>
+      <button id="editTeams" hidden>Команды и жеребьёвка</button>
       <button id="undo" hidden>Отменить</button>
-      <button id="login">Организатор</button>
+      <button id="login" hidden>Организатор ✓</button>
     </div>
   </div>
 </header>
@@ -152,12 +153,27 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
   </form>
 </dialog>
 
+<dialog id="dlgA">
+  <form id="fA">
+    <div class="dh">Добавить команду</div>
+    <div class="db">
+      <label for="aName" class="hint">Название команды</label>
+      <input id="aName" type="text" maxlength="40" autocomplete="off">
+      <p id="aErr" class="hint"></p>
+    </div>
+    <div class="df">
+      <button type="button" id="aCancel">Закрыть</button>
+      <button type="submit" class="solid">Добавить</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="dlgL">
   <form id="fL">
     <div class="dh">Вход организатора</div>
     <div class="db">
-      <p class="hint">Вставьте GitHub-токен с правом записи в этот репозиторий. Он хранится только в этом браузере.</p>
-      <input id="tok" type="password" autocomplete="off" spellcheck="false" aria-label="GitHub-токен">
+      <label for="tok" class="hint">Пароль организатора</label>
+      <input id="tok" type="password" autocomplete="current-password" spellcheck="false">
       <p id="lErr" class="hint"></p>
     </div>
     <div class="df">
