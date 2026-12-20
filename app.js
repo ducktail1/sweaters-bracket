@@ -69,7 +69,7 @@ function render() {
   }
   const closed = store.get(LC) === '1';
   $('liveTg').hidden = !showT;
-  $('liveTg').textContent = closed ? 'Столы ▾' : 'Свернуть ▴';
+  $('liveTg').textContent = closed ? 'Очередь ▾' : 'Свернуть ▴';
   $('liveTg').setAttribute('aria-expanded', String(!closed));
   $('live').hidden = !showT || closed;
   $('live').innerHTML = (showT ? tbl.join('') : '') +
