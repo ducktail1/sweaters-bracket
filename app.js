@@ -5,7 +5,7 @@ const host = location.hostname.match(/^([^.]+)\.github\.io$/);
 const OWNER = host ? host[1] : 'ducktail1';
 const REPO = host ? (location.pathname.split('/')[1] || OWNER + '.github.io') : 'sweaters-bracket';
 const FILE = 'bracket.json';
-const BRANCH = 'dev'; // ветка, с которой работает GitHub Pages
+const BRANCH = 'main'; // ветка, с которой работает GitHub Pages
 const API = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${FILE}`;
 const TK = 'sweaters-bracket-token';
 

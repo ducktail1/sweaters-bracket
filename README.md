@@ -18,7 +18,7 @@
 Раз в минуту бот сверяется с `bracket.json`, так что результаты, внесённые на сайте, тоже рассаживают столы и рассылаются.
 
 ## Настройка (один раз)
-1. GitHub Pages: Settings → Pages → Deploy from a branch → `dev` (или `main`), `/ (root)`. Репозиторий должен быть публичным.
+1. GitHub Pages: Settings → Pages → Deploy from a branch → `main`, `/ (root)`. Репозиторий должен быть публичным.
 2. Cloudflare: зарегистрироваться, в Workers & Pages выбрать поддомен `*.workers.dev`. My Profile → API Tokens → Create Token → шаблон «Edit Cloudflare Workers». Account ID — на главной странице Workers.
 3. GitHub → Settings → Secrets and variables → Actions:
    - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `TELEGRAM_TOKEN` (от @BotFather), `BOT_GITHUB_TOKEN` (fine-grained токен только на этот репозиторий, Contents: Read and write).
