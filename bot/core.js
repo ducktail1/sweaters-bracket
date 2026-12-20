@@ -166,7 +166,7 @@ export function createBot(env) {
     const M = compute(S), nx = queue(S, M);
     let t = `${B('Столы')}\n`;
     for (let i = 1; i <= S.tables.n; i++) { const id = S.tables.on[i]; t += `${i}. ` + (id ? `${esc(M[id].A)} — ${esc(M[id].B)}` : 'свободен') + '\n'; }
-    t += `\n${B('Очередь')}\n` + (nx.length ? nx.slice(0, 8).map((id, i) => `${i + 1}. ${esc(M[id].A)} — ${esc(M[id].B)} · ${roundName(id)}`).join('\n') + (nx.length > 8 ? `\n…и ещё ${nx.length - 8}` : '') : 'пусто');
+    t += `\n${B('Следующие')}\n` + (nx.length ? nx.slice(0, S.tables.n).map((id, i) => `⏳ ${i + 1}. ${esc(M[id].A)} — ${esc(M[id].B)}`).join('\n') : 'пусто');
     if (team) t += `\n\n${B(team)}: ${where(team, S)}`;
     return t;
   }
