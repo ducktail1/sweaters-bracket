@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=8';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=9';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -37,6 +37,8 @@ function box(m, label) {
     : `<div class="m${m.wi != null ? ' done' : ''}${lv ? ' live' : ''}${nx ? ' nxt' : ''}${mine}" aria-label="${al}">${tag}${inner}</div>`;
 }
 let QN = [];
+const LC = 'sweaters-bracket-live-closed'; // свёрнут ли блок столов и очереди
+
 function render() {
   M = compute(S); QN = queue(S, M).slice(0, S.tables.n); // метим только ближайшие: по одному на каждый стол
   $('ttl').textContent = S.title || 'Турнирная сетка';
@@ -65,7 +67,11 @@ function render() {
     const id = S.tables.on[t];
     tbl.push(id && M[id]?.ready ? `<div class="q"><span class="qt">Стол ${t}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>` : `<div class="q free"><span class="qt">Стол ${t}</span>свободен</div>`);
   }
-  $('live').hidden = !showT;
+  const closed = store.get(LC) === '1';
+  $('liveTg').hidden = !showT;
+  $('liveTg').textContent = closed ? 'Столы ▾' : 'Свернуть ▴';
+  $('liveTg').setAttribute('aria-expanded', String(!closed));
+  $('live').hidden = !showT || closed;
   $('live').innerHTML = (showT ? tbl.join('') : '') +
     (token ? `<button class="q tset" id="tablesBtn">Столов: ${S.tables.n} · изменить</button>` : '') +
     nx.map((id, i) => `<div class="q nx"><span class="qt">${i ? 'Потом' : 'Следующие'}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('');
@@ -254,6 +260,7 @@ function fillMy() {
   $('my').classList.toggle('set', !!my);
 }
 $('my').addEventListener('change', e => { my = e.target.value; store.set(MY, my || null); render(); });
+$('liveTg').onclick = () => { store.set(LC, store.get(LC) === '1' ? null : '1'); render(); };
 $('find').addEventListener('input', e => { q = e.target.value.trim().toLowerCase(); render(); });
 
 // ---------- вход ----------

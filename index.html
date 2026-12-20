@@ -29,7 +29,7 @@ header button{color:#fff}
 header button.solid{background:var(--acc);color:var(--sink);border-color:var(--acc)}
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #ffbf00;outline-offset:2px}
 #find{font:16px var(--bf);min-height:44px;padding:0 12px;border-radius:6px;border:0;width:220px;color:#111;background:#fff}
-#status{font-size:14px;padding:12px 0 6px;color:var(--mut)}
+#status{display:flex;align-items:center;gap:8px;font-size:14px;padding:12px 0 6px;color:var(--mut)}
 #status b{color:var(--ink)}
 .champ{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:8px 0}
 .champ .lbl{color:var(--mut);font-size:15px}
@@ -81,6 +81,7 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
 #err{color:#ff6b7a;font-size:14px;margin:0}
 @media(max-width:600px){#find{width:100%}.tools{width:100%}.brand img{height:84px}}
 .sync{display:inline-block;width:9px;height:9px;border-radius:50%;background:#3c3;margin-right:6px;vertical-align:1px}.sync.off{background:#888}.sync.busy{background:#ffbf00}
+#liveTg{margin-left:auto;background:none;border:1.5px solid var(--line);border-radius:6px;color:inherit;font:inherit;font-size:13px;font-weight:600;padding:4px 10px;cursor:pointer;white-space:nowrap}
 #live{display:flex;flex-wrap:wrap;gap:8px;padding:6px 0 4px}
 .q{background:var(--card);border:2px solid var(--play);border-radius:6px;padding:6px 12px;font-size:14px;font-weight:600}
 .q.nx{border-color:var(--line);font-weight:400;color:var(--mut)}
@@ -146,7 +147,7 @@ body[data-hl=c] .tb i{animation:pulse 1.2s infinite}
   </div>
 </header>
 <main class="wrap">
-  <div id="status"><span class="sync off" id="dot"></span><span id="stText">Загружаю сетку…</span></div>
+  <div id="status"><span class="sync off" id="dot"></span><span id="stText">Загружаю сетку…</span><button type="button" class="tg" id="liveTg" hidden aria-controls="live"></button></div>
   <div class="champ" id="champ" hidden><span class="lbl">Победитель турнира</span><span class="nm" id="champName"></span></div>
   <div class="live" id="live" hidden></div>
   <div class="board"><div class="rounds" id="rounds"></div></div>
@@ -245,6 +246,6 @@ body[data-hl=c] .tb i{animation:pulse 1.2s infinite}
 </dialog>
 
 <!-- v= меняем при каждой правке JS, чтобы Safari не держал старую версию из кэша -->
-<script type="module" src="app.js?v=8"></script>
+<script type="module" src="app.js?v=9"></script>
 </body>
 </html>
