@@ -67,10 +67,14 @@ dialog::backdrop{background:#000a}
 .row{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:10px;align-items:center}
 .row label{font-weight:600;overflow-wrap:anywhere}
 #setupBox{display:grid;gap:10px}
+.link{background:none;border:0;padding:6px 0;color:inherit;opacity:.7;text-decoration:underline;font:inherit;font-size:14px;text-align:left;cursor:pointer}
 input[type=number],textarea,input[type=text],input[type=password],select{font:16px var(--bf);padding:10px;border:2px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);width:100%;min-height:44px}
 textarea{min-height:320px;resize:vertical;line-height:1.45}
 .pick{display:flex;flex-wrap:wrap;gap:8px}
 .pick label{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 10px;border:2px solid var(--line);border-radius:6px;cursor:pointer}
+.wins{display:grid;gap:10px}
+.win{min-height:56px;padding:0 14px;border:2px solid var(--line);border-radius:8px;background:transparent;color:inherit;font:inherit;font-weight:700;font-size:17px;text-align:left;cursor:pointer}
+.win.on{background:var(--acc);border-color:var(--acc);color:var(--sink)}
 .df{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;padding:0 18px 18px}
 .df .solid{background:var(--acc);border-color:var(--acc);color:var(--sink)}
 .hint{font-size:14px;color:var(--mut);margin:0}
@@ -150,21 +154,16 @@ body[data-hl=c] .tb i{animation:pulse 1.2s infinite}
   <form id="fM">
     <div class="dh" id="mTitle">Матч</div>
     <div class="db">
-      <div class="row"><label for="sA" id="lA"></label><input id="sA" type="number" min="0" inputmode="numeric"></div>
-      <div class="row"><label for="sB" id="lB"></label><input id="sB" type="number" min="0" inputmode="numeric"></div>
-      <div><p class="hint">Кто прошёл дальше</p>
-        <div class="pick">
-          <label><input type="radio" name="w" value="auto" id="wAuto" checked> По счёту</label>
-          <label><input type="radio" name="w" value="0" id="w0"> <span id="pA"></span></label>
-          <label><input type="radio" name="w" value="1" id="w1"> <span id="pB"></span></label>
-        </div>
+      <p class="hint">Кто победил? Нажмите на команду, она пройдёт дальше.</p>
+      <div class="wins">
+        <button type="button" class="win" id="w0">🏆 <span id="pA"></span></button>
+        <button type="button" class="win" id="w1">🏆 <span id="pB"></span></button>
       </div>
       <p id="err"></p>
     </div>
     <div class="df">
       <button type="button" id="mClear">Очистить</button>
       <button type="button" id="mCancel">Отмена</button>
-      <button type="submit" class="solid" id="mSave">Сохранить</button>
     </div>
   </form>
 </dialog>
@@ -225,13 +224,14 @@ body[data-hl=c] .tb i{animation:pulse 1.2s infinite}
     <div class="dh">Вход организатора</div>
     <div class="db">
       <div id="setupBox" hidden>
-        <p class="hint">Первый вход. Вставьте GitHub-токен (доступ к этому репозиторию, Contents: Read and write) и придумайте пароль. Токен сохранится на сайте только в зашифрованном виде, а дальше на любом устройстве хватит пароля.</p>
+        <p class="hint">Вставьте GitHub-токен (доступ к этому репозиторию, Contents: Read and write) и придумайте пароль. Токен сохранится на сайте только в зашифрованном виде, а дальше на любом устройстве хватит пароля.</p>
         <label for="ghTok" class="hint">GitHub-токен</label>
         <input id="ghTok" type="password" autocomplete="off" spellcheck="false">
       </div>
       <label for="tok" class="hint" id="pwLabel">Пароль организатора</label>
       <input id="tok" type="password" autocomplete="current-password" spellcheck="false">
       <p id="lErr" class="hint"></p>
+      <button type="button" class="link" id="lNew" hidden>Ввести новый GitHub-токен и пароль</button>
     </div>
     <div class="df">
       <button type="button" id="lOut" hidden>Выйти</button>

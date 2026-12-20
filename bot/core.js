@@ -21,7 +21,6 @@ const hex = u8 => [...u8].map(b => b.toString(16).padStart(2, '0')).join('');
 // Подсказки в ответах «force reply»: по ним бот понимает, на какой вопрос ему ответили.
 const ASK_REG = 'Как называется ваша команда?';
 const ASK_RENAME = 'Новое название команды?';
-const ASK_SCORE = 'Счёт матча';
 
 export async function webhookSecret(token) { return hex(await sha256('hook:' + token)).slice(0, 48); }
 
@@ -136,11 +135,10 @@ export function createBot(env) {
     }
     for (const id of ORDER) {
       const a = Mp[id], b = Mn[id];
-      if (!b.ready || b.wi == null || (a.wi === b.wi && a.a === b.a && a.b === b.b && a.A === b.A && a.B === b.B)) continue;
-      const sc = b.a != null && b.b != null ? ` ${b.a}:${b.b}` : '';
+      if (!b.ready || b.wi == null || (a.wi === b.wi && a.A === b.A && a.B === b.B)) continue;
       for (const me of [b.A, b.B]) {
         const c = captainOf(me); if (!c) continue;
-        await send(c, (me === b.win ? `✅ Победа${sc}! ` : `Поражение${sc}. `) + where(me, next));
+        await send(c, (me === b.win ? '✅ Победа! ' : 'Поражение. ') + where(me, next));
       }
     }
   }
@@ -177,14 +175,13 @@ export function createBot(env) {
     const line = m => {
       if (m.bye) return `${esc(m.A || m.B)} · свободный проход`;
       if (!m.A && !m.B) return '—';
-      const sc = m.a != null && m.b != null ? ` ${m.a}:${m.b} ` : ' — ';
-      if (m.wi != null) return `${m.wi === 0 ? B(m.A) : esc(m.A)}${sc}${m.wi === 1 ? B(m.B) : esc(m.B)} ✅`;
+      if (m.wi != null) return `${m.wi === 0 ? B(m.A) : esc(m.A)} — ${m.wi === 1 ? B(m.B) : esc(m.B)} ✅`;
       const tb = tableOf(S, m.id);
       return `${esc(m.A || '…')} — ${esc(m.B || '…')}` + (tb ? ` · стол ${tb}` : '');
     };
     let t = `${B(S.title)}\n`;
     for (let r = 0; r < ROUNDS.length; r++) {
-      const ls = []; for (let i = 0; i < 16 >> r; i++) { const l = line(M[r + '-' + i]); if (l !== '—') ls.push(l); }
+      const ls = []; for (let i = 0; i < 16 >> r; i++) { const m = M[r + '-' + i]; if (!m.bye && (m.A || m.B)) ls.push(line(m)); }
       if (ls.length) t += `\n${B(ROUNDS[r])}\n${ls.join('\n')}\n`;
       if (r === 3 && (M['3rd'].A || M['3rd'].B)) t += `\n${B('За 3-е место')}\n${line(M['3rd'])}\n`;
     }
@@ -224,7 +221,6 @@ export function createBot(env) {
     const asked = msg.reply_to_message?.from?.is_bot ? msg.reply_to_message.text || '' : '';
 
     if (asked.startsWith(ASK_REG) || asked.startsWith(ASK_RENAME)) return onTeamName(u, chat, text, asked.startsWith(ASK_RENAME), ctx);
-    if (asked.startsWith(ASK_SCORE) && admin) return onScore(u, chat, text, asked, ctx);
 
     if (text === '/start' || text === '/menu') {
       return send(chat, `Привет! Это бот турнира ${B(S.title)} · The Sweaters.\n\n` +
@@ -275,28 +271,17 @@ export function createBot(env) {
     return send(chat, old ? `Готово, теперь вы ${B(name)}.` : `✅ Команда ${B(name)} зарегистрирована! Мест занято: ${ctx.S.teams.filter(Boolean).length} из 32.\nКогда будет жеребьёвка и ваш матч, я напишу.`, keyboard(u));
   }
 
-  async function onScore(u, chat, text, asked, ctx) {
-    const mm = asked.match(/\[(\d-\d+|3rd)\/([01])\]/);
-    if (!mm) return;
-    const id = mm[1], wi = +mm[2];
-    const nums = text.match(/\d+/g);
-    if (!nums || nums.length !== 2) return ask(chat, `${ASK_SCORE} [${id}/${wi}]: напишите двумя числами, например 10 7.`, '10 7');
-    let [w, l] = nums.map(Number); if (w < l) [w, l] = [l, w];
-    const m = compute(ctx.S)[id];
-    return saveResult(u, chat, id, wi, wi === 0 ? w : l, wi === 0 ? l : w, m, ctx);
-  }
-
-  async function saveResult(u, chat, id, wi, a, b, m0, ctx) {
+  async function saveResult(u, chat, id, wi, m0, ctx) {
     if (!m0?.ready) return send(chat, 'Этот матч сейчас нельзя отметить.');
     const err = await commit(ctx, st => {
       const m = compute(st)[id];
       if (m.A !== m0.A || m.B !== m0.B) return 'Пара в этом матче изменилась, откройте ✏️ Результат заново.';
-      st.res[id] = { a, b, w: wi };
-    }, `${roundName(id)}: ${m0.A} ${a ?? '-'}:${b ?? '-'} ${m0.B} (бот, @${u.username || u.id})`);
+      st.res[id] = { a: null, b: null, w: wi };
+    }, `${roundName(id)}: победа ${wi ? m0.B : m0.A} (${m0.A} — ${m0.B}, бот, @${u.username || u.id})`);
     if (err) return send(chat, err);
     const m = compute(ctx.S)[id];
-    log('результат', id, m.A, a, b, m.B);
-    return send(chat, `Записал: ${m.wi === 0 ? B(m.A) : esc(m.A)} ${a != null ? a + ':' + b : '—'} ${m.wi === 1 ? B(m.B) : esc(m.B)}`, inline([[{ text: '✏️ Следующий результат', callback_data: 'res' }]]));
+    log('результат', id, m.A, m.B, m.wi);
+    return send(chat, `Записал: победа ${B(m.win)}, против ${esc(m.wi ? m.A : m.B)}.`, inline([[{ text: '✏️ Следующий результат', callback_data: 'res' }]]));
   }
 
   // ---------- кнопки ----------
@@ -321,7 +306,7 @@ export function createBot(env) {
       const M = compute(S);
       const done = ORDER.filter(id => M[id].ready && M[id].wi != null).slice(-10).reverse();
       if (!done.length) return send(chat, 'Сыгранных матчей пока нет.');
-      return send(chat, 'Какой матч исправить? (последние 10)', inline(done.map(id => [{ text: `${M[id].A} ${M[id].a ?? ''}:${M[id].b ?? ''} ${M[id].B}`.slice(0, 60), callback_data: 'm:' + id }])));
+      return send(chat, 'Какой матч исправить? (последние 10)', inline(done.map(id => [{ text: `${M[id].wi ? '' : '🏆 '}${M[id].A} — ${M[id].wi ? '🏆 ' : ''}${M[id].B}`.slice(0, 60), callback_data: 'm:' + id }])));
     }
     if (d.startsWith('m:')) {
       const id = d.slice(2), m = compute(S)[id];
@@ -331,10 +316,8 @@ export function createBot(env) {
     if (d.startsWith('w:')) {
       const [, id, w] = d.split(':'), m = compute(S)[id], wi = +w;
       if (!m?.ready) return send(chat, 'Этот матч сейчас нельзя отметить.');
-      await ask(chat, `${ASK_SCORE} [${id}/${wi}]: победила ${wi ? m.B : m.A}. Напишите счёт в ответ, например 10 7.`, '10 7');
-      return send(chat, 'Или без счёта:', inline([[{ text: 'Сохранить без счёта', callback_data: `ns:${id}:${wi}` }]]));
+      return saveResult(u, chat, id, wi, m, ctx);
     }
-    if (d.startsWith('ns:')) { const [, id, w] = d.split(':'); return saveResult(u, chat, id, +w, null, null, compute(S)[id], ctx); }
     if (d.startsWith('clr:')) {
       const id = d.slice(4), m = compute(S)[id];
       const err = await commit(ctx, st => { delete st.res[id]; }, `${roundName(id)}: стёрт результат ${m.A} — ${m.B} (бот)`);
@@ -345,15 +328,14 @@ export function createBot(env) {
     if (d === 'draw?') {
       const n = S.teams.filter(Boolean).length;
       if (n < 2) return send(chat, 'Для жеребьёвки нужно хотя бы 2 команды.');
-      const nums = [1, 2, 3, 4, 5, 6, 7, 8].map(k => ({ text: (k === S.tables.n ? '• ' : '') + k, callback_data: 'draw!' + k }));
-      return send(chat, `Жеребьёвка для ${n} команд. Регистрация закроется${Object.keys(S.res).length ? ', а ВСЕ результаты сотрутся' : ''}.\n\n${B('Сколько столов будет на турнире?')} Нажмите число, и жеребьёвка начнётся.`, inline([nums.slice(0, 4), nums.slice(4), [{ text: 'Отмена', callback_data: 'noop' }]]));
+      return send(chat, `Провести жеребьёвку для ${n} команд, столов: ${S.tables.n}? Регистрация закроется${Object.keys(S.res).length ? ', а ВСЕ результаты сотрутся' : ''}.\nЧисло столов меняется кнопками ➖➕ в ⚙️ Управление.`, inline([[{ text: '🎲 Да, жеребьёвка', callback_data: 'draw!' }, { text: 'Нет', callback_data: 'noop' }]]));
     }
     if (d.startsWith('draw!')) {
-      const k = Math.min(16, Math.max(1, +d.slice(5) || S.tables.n));
+      const k = S.tables.n;
       const err = await commit(ctx, st => { st.teams = draw(st.teams); st.res = {}; st.tables.on = {}; st.tables.n = k; st.regOpen = false; }, `Жеребьёвка (бот), столов: ${k}`);
       if (err) return send(chat, err);
       log('жеребьёвка');
-      return send(chat, `🎲 Готово! Столов: ${k}. Первые матчи уже рассажены, капитаны получили сообщения. Количество столов можно поменять в ⚙️ Управление.`, inline([[{ text: 'Открыть сетку', url: PAGE_URL }]]));
+      return send(chat, `🎲 Готово! Столов: ${k}. Первые матчи уже рассажены, капитаны получили сообщения.`, inline([[{ text: 'Открыть сетку', url: PAGE_URL }]]));
     }
     if (d === 'teams') {
       const started = Object.keys(S.res).length > 0;
