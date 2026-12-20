@@ -1,7 +1,7 @@
 name: Бот → Cloudflare Workers
 on:
   push:
-    branches: [dev, main]
+    branches: [main]
     paths: [bot/**, bracket.js, news.js, wrangler.toml, .github/workflows/deploy-bot.yml]
   workflow_dispatch:
 concurrency:
