@@ -60,7 +60,7 @@ function render() {
   </div></div>`;
   $('rounds').innerHTML = h;
   // Все столы по номерам: кто играет или «свободен». Пока идёт регистрация — только организатору.
-  const nx = S.regOpen ? [] : queue(S, M).slice(0, 4);
+  const nx = S.regOpen ? [] : QN; // следующих столько же, сколько столов
   const showT = !S.regOpen || !!token;
   const tbl = [];
   for (let t = 1; t <= S.tables.n; t++) {
@@ -74,7 +74,7 @@ function render() {
   $('live').hidden = !showT || closed;
   $('live').innerHTML = (showT ? tbl.join('') : '') +
     (token ? `<button class="q tset" id="tablesBtn">Столов: ${S.tables.n} · изменить</button>` : '') +
-    nx.map((id, i) => `<div class="q nx"><span class="qt">${i ? 'Потом' : 'Следующие'}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('');
+    nx.map((id, i) => `<div class="q nx"><span class="qt">⏳ ${i + 1}</span>${esc(M[id].A)} — ${esc(M[id].B)}</div>`).join('');
   $('champ').hidden = !f.win; $('champName').textContent = f.win || '';
   fillMy();
   $('editTeams').hidden = !token;
