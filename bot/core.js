@@ -5,7 +5,7 @@
 //   bracket.json     сетка, столы, открыта ли регистрация (его же правит сайт)
 //   players.enc      капитаны { telegramId: { team, user } }, зашифровано ключом из токена бота
 //   bot-state.json   состояние сетки, о котором бот уже разослал новости (чтобы не слать дважды)
-import { blank, clean, compute, serialize, ROUNDS, roundName, assign, queue, tableOf, draw, ORDER } from '../bracket.js';
+import { blank, clean, compute, serialize, ROUNDS, roundName, assign, queue, tableOf, draw, ORDER, applyOp, opMessage } from '../bracket.js';
 import { news } from '../news.js';
 
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -391,37 +391,8 @@ export function createBot(env) {
     const op = body.op || {};
     if (op.type === 'login') return { status: 200, ok: true };
     const ctx = {};
-    let change, message;
-    if (op.type === 'result') {
-      const id = String(op.id || '');
-      if (!/^(\d-\d+|3rd)$/.test(id)) return { status: 400, error: 'Неизвестный матч' };
-      change = st => {
-        const m = compute(st)[id];
-        if (!m || m.A !== op.A || m.B !== op.B) return 'Пара в этом матче уже изменилась, обновите страницу';
-        if (op.val) st.res[id] = clean({ res: { [id]: op.val } }).res[id]; else delete st.res[id];
-      };
-      message = `${roundName(id)}: ${op.A} ${op.val ? (op.val.a ?? '-') + ':' + (op.val.b ?? '-') : 'очищено'} ${op.B} (сайт)`;
-    } else if (op.type === 'teams') {
-      const teams = Array.from({ length: 32 }, (_, i) => String(op.teams?.[i] ?? '').trim().slice(0, 60));
-      const title = String(op.title || '').trim().slice(0, 80) || 'Турнирная сетка';
-      change = st => { if (teams.some((x, i) => x !== st.teams[i])) { st.res = {}; st.tables.on = {}; } st.teams = teams; st.title = title; if (op.close !== false) st.regOpen = false; };
-      message = 'Команды и жеребьёвка (сайт)';
-    } else if (op.type === 'add') {
-      const name = String(op.name || '').replace(/\s+/g, ' ').trim();
-      if (name.length < 2 || name.length > 40) return { status: 400, error: 'Название от 2 до 40 символов' };
-      change = st => {
-        if (!st.regOpen || Object.keys(st.res).length) return 'Жеребьёвка уже прошла. Добавьте команду через «Команды и жеребьёвка».';
-        if (st.teams.some(t => t && t.toLowerCase() === name.toLowerCase())) return 'Такая команда уже есть';
-        const i = st.teams.findIndex(t => !t);
-        if (i < 0) return 'Все 32 места заняты';
-        st.teams[i] = name;
-      };
-      message = `Регистрация: ${name} (сайт)`;
-    } else if (op.type === 'restore') {
-      const prev = clean(op.state);
-      change = st => { st.title = prev.title; st.teams = prev.teams; st.res = prev.res; st.regOpen = prev.regOpen; st.tables = prev.tables; };
-      message = 'Отмена последнего изменения (сайт)';
-    } else return { status: 400, error: 'Неизвестное действие' };
+    if (!['result', 'teams', 'add', 'restore'].includes(op.type)) return { status: 400, error: 'Неизвестное действие' };
+    const change = st => applyOp(st, op), message = opMessage(op);
     const err = await commit(ctx, change, message);
     if (err) return { status: 409, error: err };
     return { status: 200, ok: true, state: ctx.S };

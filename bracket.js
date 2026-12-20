@@ -112,3 +112,46 @@ export function draw(names) {
   for (let i = 1; i < 32 && k < l.length; i += 2) out[i] = l[k++];
   return out;
 }
+
+// Изменения организатора с сайта. Одна и та же логика для сайта и для бота. Возвращает текст ошибки или null.
+export function applyOp(st, op) {
+  if (op.type === 'result') {
+    const id = String(op.id || '');
+    if (!/^(\d-\d+|3rd)$/.test(id)) return 'Неизвестный матч';
+    const m = compute(st)[id];
+    if (!m || m.A !== op.A || m.B !== op.B) return 'Пара в этом матче уже изменилась, обновите страницу';
+    if (op.val) st.res[id] = clean({ res: { [id]: op.val } }).res[id]; else delete st.res[id];
+    return null;
+  }
+  if (op.type === 'teams') {
+    const teams = Array.from({ length: 32 }, (_, i) => String(op.teams?.[i] ?? '').trim().slice(0, 60));
+    if (teams.some((x, i) => x !== st.teams[i])) { st.res = {}; st.tables.on = {}; }
+    st.teams = teams;
+    st.title = String(op.title || '').trim().slice(0, 80) || 'Турнирная сетка';
+    if (op.close !== false) st.regOpen = false;
+    return null;
+  }
+  if (op.type === 'add') {
+    const name = String(op.name || '').replace(/\s+/g, ' ').trim();
+    if (name.length < 2 || name.length > 40) return 'Название от 2 до 40 символов';
+    if (!st.regOpen || Object.keys(st.res).length) return 'Жеребьёвка уже прошла. Добавьте команду через «Команды и жеребьёвка».';
+    if (st.teams.some(t => t && t.toLowerCase() === name.toLowerCase())) return 'Такая команда уже есть';
+    const i = st.teams.findIndex(t => !t);
+    if (i < 0) return 'Все 32 места заняты';
+    st.teams[i] = name;
+    return null;
+  }
+  if (op.type === 'restore') {
+    const p = clean(op.state);
+    st.title = p.title; st.teams = p.teams; st.res = p.res; st.regOpen = p.regOpen; st.tables = p.tables;
+    return null;
+  }
+  return 'Неизвестное действие';
+}
+
+export function opMessage(op) {
+  if (op.type === 'result') return `${roundName(op.id)}: ${op.A} ${op.val ? (op.val.a ?? '-') + ':' + (op.val.b ?? '-') : 'очищено'} ${op.B} (сайт)`;
+  if (op.type === 'teams') return 'Команды и жеребьёвка (сайт)';
+  if (op.type === 'add') return `Регистрация: ${op.name} (сайт)`;
+  return 'Отмена последнего изменения (сайт)';
+}

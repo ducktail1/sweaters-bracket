@@ -1,9 +1,14 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw } from './bracket.js';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
-// Адрес воркера с API организатора лежит в config.json (его записывает деплой бота).
-let API_URL = '';
+// config.json: api — адрес воркера бота (его записывает деплой), key — GitHub-токен, зашифрованный паролем организатора.
+let API_URL = '', CFG = {}, ghToken = null, cfgReady = null;
+const host = location.hostname.match(/^([^.]+)\.github\.io$/);
+const OWNER = host ? host[1] : 'ducktail1';
+const REPO = host ? (location.pathname.split('/')[1] || OWNER + '.github.io') : 'sweaters-bracket';
+const BRANCH = 'main';
+const GH = `https://api.github.com/repos/${OWNER}/${REPO}`;
 
 const $ = i => document.getElementById(i);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -83,9 +88,54 @@ async function pull() {
   } catch (e) { if (!loaded) { loaded = true; render(); } status('Нет связи, показываю последнюю загруженную сетку', 'off'); }
 }
 
-// ---------- запись через воркер ----------
+// ---------- шифрование токена паролем ----------
+const te = new TextEncoder(), td = new TextDecoder();
+const b64 = u => { let x = ''; for (let i = 0; i < u.length; i += 0x8000) x += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(x); };
+const unb64 = x => Uint8Array.from(atob(String(x).replace(/\s/g, '')), c => c.charCodeAt(0));
+async function pwKey(pw, salt) {
+  const base = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 310000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function seal(text, pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await pwKey(pw, salt), te.encode(text)));
+  return { v: 1, salt: b64(salt), iv: b64(iv), data: b64(data) };
+}
+async function unseal(k, pw) {
+  try { return td.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(k.iv) }, await pwKey(pw, unb64(k.salt)), unb64(k.data))); }
+  catch { return null; }
+}
+
+// ---------- GitHub напрямую (когда бот ещё не подключён) ----------
+const gh = (path, opt = {}, tok = ghToken) => fetch(GH + path, { ...opt, cache: 'no-store', headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } });
+const toB64 = t => b64(te.encode(t)), fromB64 = x => td.decode(unb64(x));
+async function ghRead(path, tok) {
+  const r = await gh(`/contents/${path}?ref=${BRANCH}&t=${Date.now()}`, {}, tok);
+  if (r.status === 404) return { sha: null, text: null };
+  if (!r.ok) throw new Error(r.status === 401 ? 'GitHub-токен не подходит' : 'GitHub ответил ' + r.status);
+  const j = await r.json(); return { sha: j.sha, text: fromB64(j.content) };
+}
+async function ghWrite(path, text, sha, message, tok) {
+  const body = { message, content: toB64(text), branch: BRANCH }; if (sha) body.sha = sha;
+  const r = await gh('/contents/' + path, { method: 'PUT', body: JSON.stringify(body) }, tok);
+  if (r.ok) return true;
+  if (r.status === 409 || r.status === 422) return false;
+  throw new Error(r.status === 401 || r.status === 403 ? 'Нет прав на запись: проверьте токен' : 'GitHub ответил ' + r.status);
+}
+async function ghCommit(op) {
+  for (let n = 0; n < 4; n++) {
+    const { sha, text } = await ghRead(FILE);
+    const st = clean(text ? JSON.parse(text) : null);
+    const err = applyOp(st, op); if (err) throw new Error(err);
+    assign(st);
+    if (await ghWrite(FILE, serialize(st), sha, opMessage(op))) return { state: st };
+  }
+  throw new Error('Кто-то сохраняет одновременно, попробуйте ещё раз');
+}
+
+// ---------- запись через воркер бота ----------
 async function call(op, password = token) {
-  if (!API_URL) throw new Error('Бот ещё не подключён: нет адреса API в config.json');
+  if (!API_URL) throw new Error('Бот ещё не подключён');
   let r;
   try { r = await fetch(API_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password, op }) }); }
   catch { throw new Error('Нет связи с ботом'); }
@@ -93,17 +143,19 @@ async function call(op, password = token) {
   if (!r.ok) throw new Error(j.error || 'Ошибка ' + r.status);
   return j;
 }
+const send = op => (API_URL ? call(op) : ghCommit(op));
+
 async function commit(op) {
   busy = true; status('Сохраняю…', 'busy');
   try {
     const before = JSON.parse(JSON.stringify(S));
-    const j = await call(op);
+    const j = await send(op);
     if (op.type !== 'restore') { hist.push(before); if (hist.length > 30) hist.shift(); }
     if (j.state) S = clean(j.state);
     lastOk = Date.now(); render(); status('Сохранено');
     return true;
   } catch (e) {
-    if (/пароль/i.test(e.message)) { token = null; store.set(TK, null); render(); }
+    if (/пароль|токен/i.test(e.message)) { token = null; ghToken = null; store.set(TK, null); render(); }
     status(e.message, 'off'); return false;
   } finally { busy = false; }
 }
@@ -178,18 +230,47 @@ $('find').addEventListener('input', e => { q = e.target.value.trim().toLowerCase
 // ---------- вход ----------
 // Вход организатора спрятан: нажатие на логотип.
 $('logo').addEventListener('click', () => $('login').onclick());
-$('login').onclick = () => { $('tok').value = ''; $('lErr').textContent = ''; $('lOut').hidden = !token; $('dlgL').showModal(); $('tok').focus(); };
+$('login').onclick = async () => {
+  await cfgReady;
+  const setup = !API_URL && !CFG.key;
+  $('setupBox').hidden = !setup; $('pwLabel').textContent = setup ? 'Придумайте пароль организатора' : 'Пароль организатора';
+  $('tok').autocomplete = setup ? 'new-password' : 'current-password';
+  $('tok').value = ''; $('ghTok').value = ''; $('lErr').textContent = ''; $('lOut').hidden = !token;
+  $('dlgL').showModal(); (setup ? $('ghTok') : $('tok')).focus();
+};
 $('lCancel').onclick = () => $('dlgL').close();
-$('lOut').onclick = () => { token = null; store.set(TK, null); hist = []; $('dlgL').close(); render(); };
+$('lOut').onclick = () => { token = null; ghToken = null; store.set(TK, null); hist = []; $('dlgL').close(); render(); };
 $('fL').addEventListener('submit', async e => {
   e.preventDefault();
-  const t = $('tok').value; if (!t) return;
+  const pw = $('tok').value; if (!pw) return;
   $('lErr').textContent = 'Проверяю…';
-  try { await call({ type: 'login' }, t); token = t; store.set(TK, t); $('dlgL').close(); render(); }
-  catch (err) { $('lErr').textContent = err.message; }
+  try {
+    await cfgReady;
+    if (API_URL) await call({ type: 'login' }, pw);
+    else if (CFG.key) { ghToken = await unseal(CFG.key, pw); if (!ghToken) throw new Error('Неверный пароль'); }
+    else {
+      // Первая настройка: проверяем токен, шифруем паролем и кладём в config.json.
+      const t = $('ghTok').value.trim();
+      if (!t) throw new Error('Вставьте GitHub-токен');
+      if (pw.length < 6) throw new Error('Пароль не короче 6 символов');
+      const r = await gh('', {}, t), j = r.ok ? await r.json() : null;
+      if (!j?.permissions?.push) throw new Error('Этот токен не даёт записи в ' + OWNER + '/' + REPO);
+      const cur = await ghRead('config.json', t);
+      let c = {}; try { c = cur.text ? JSON.parse(cur.text) : {}; } catch {}
+      c.key = await seal(t, pw);
+      if (!(await ghWrite('config.json', JSON.stringify(c, null, 2) + '\n', cur.sha, 'Пароль организатора для сайта', t))) throw new Error('Не получилось сохранить, попробуйте ещё раз');
+      CFG = c; ghToken = t;
+    }
+    token = pw; store.set(TK, pw); $('dlgL').close(); render();
+  } catch (err) { $('lErr').textContent = err.message; }
 });
 
-fetch('config.json?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).then(c => { if (typeof c.api === 'string' && c.api.startsWith('https://')) API_URL = c.api.replace(/\/$/, '') + '/api'; }).catch(() => {});
+cfgReady = fetch('config.json?t=' + Date.now(), { cache: 'no-store' }).then(r => (r.ok ? r.json() : {})).catch(() => ({})).then(async c => {
+  CFG = c && typeof c === 'object' ? c : {};
+  if (typeof CFG.api === 'string' && CFG.api.startsWith('https://')) API_URL = CFG.api.replace(/\/$/, '') + '/api';
+  // Сохранённый пароль: без бота сразу расшифровываем токен, иначе выходим.
+  if (token && !API_URL) { ghToken = CFG.key ? await unseal(CFG.key, token) : null; if (!ghToken) { token = null; store.set(TK, null); render(); } }
+});
 render();
 pull();
 setInterval(pull, 20000);
