@@ -21,6 +21,7 @@ mkdirSync(out + '/teams', { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
 async function open() {
   const page = await browser.newPage({ viewport: { width: 1500, height: 900 }, deviceScaleFactor: 1.5 });
+  await page.route(/mc\.yandex\.ru/, r => r.abort()); // снимки не считаем посещениями
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => document.querySelector('#rounds')?.children.length > 0);
   await page.evaluate(() => document.fonts.ready);

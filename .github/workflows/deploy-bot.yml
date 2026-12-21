@@ -44,6 +44,7 @@ jobs:
             ADMINS
             CHAT_ID
             ADMIN_PASSWORD
+            METRIKA_ID
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           GH_TOKEN: ${{ secrets.BOT_GITHUB_TOKEN }}
@@ -52,6 +53,7 @@ jobs:
           ADMINS: ${{ vars.ADMINS || '-' }}
           CHAT_ID: ${{ vars.CHAT_ID || '-' }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD || '-' }}
+          METRIKA_ID: ${{ vars.METRIKA_ID || '-' }}
       - name: Подключить вебхук Telegram
         env:
           URL: ${{ steps.deploy.outputs.deployment-url }}
@@ -69,13 +71,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           URL: ${{ steps.deploy.outputs.deployment-url }}
+          MID: ${{ vars.METRIKA_ID }}
         run: |
           cur=$(gh api "repos/${{ github.repository }}/contents/config.json?ref=${{ github.ref_name }}" 2>/dev/null || echo '{}')
           sha=$(echo "$cur" | jq -r '.sha // empty')
           have=$(echo "$cur" | jq -r '.content // empty' | base64 -d 2>/dev/null || true)
           # Сохраняем остальные поля (например, зашифрованный ключ организатора), меняем только api.
           want=$(echo "${have:-{\}}" | jq --arg u "$URL" '.api = $u' 2>/dev/null || jq -n --arg u "$URL" '{api: $u}')
-          [ "$(echo "$have" | jq -r .api 2>/dev/null)" = "$URL" ] && { echo "config.json уже актуален"; exit 0; }
+          # Номер счётчика Яндекс Метрики для сайта (переменная METRIKA_ID), если задан.
+          [ -n "$MID" ] && want=$(echo "$want" | jq --arg m "$MID" '.metrika = $m')
+          [ "$(echo "$have" | jq -cS . 2>/dev/null)" = "$(echo "$want" | jq -cS .)" ] && { echo "config.json уже актуален"; exit 0; }
           gh api -X PUT "repos/${{ github.repository }}/contents/config.json" \
             -f message="Адрес API бота для сайта" -f branch="${{ github.ref_name }}" \
             -f content="$(printf '%s' "$want" | base64 -w0)" ${sha:+-f sha="$sha"} --jq .commit.sha
