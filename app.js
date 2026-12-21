@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=11';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=12';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -19,6 +19,9 @@ let S = blank(), M = {}, token = store.get(TK) /* пароль организа�
 // ---------- отрисовка ----------
 const MY = 'sweaters-bracket-my-team';
 let my = store.get(MY) || '';
+// Ссылка из бота: ?team=Название — сразу подсвечиваем команду капитана и запоминаем её.
+{ const t = new URLSearchParams(location.search).get('team');
+  if (t) { my = t.trim().slice(0, 60); store.set(MY, my); history.replaceState(null, '', location.pathname); } }
 function team(name, cls, live, bye) {
   const hl = (q && name && name.toLowerCase().includes(q) ? ' hl' : '') + (my && name === my ? ' me' : '') + (live && name ? ' play' : '');
   return `<div class="t ${cls}${hl}"><span class="n">${name ? esc(name) : '—'}</span><span class="s">${cls === 'w' && !bye ? '✓' : ''}</span></div>`;

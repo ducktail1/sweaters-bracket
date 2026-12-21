@@ -31,6 +31,8 @@ export function createBot(env) {
   const CHAT_ID = env.CHAT_ID && env.CHAT_ID !== '-' ? env.CHAT_ID : '';
   const [OWNER, NAME] = REPO.split('/');
   const PAGE_URL = env.PAGE_URL || `https://${OWNER.toLowerCase()}.github.io/${NAME}/`;
+  // Ссылка на сетку: для капитана с ?team=, чтобы сайт сразу подсветил его команду.
+  const pageFor = team => (team ? PAGE_URL + '?team=' + encodeURIComponent(team) : PAGE_URL);
   const log = (...a) => console.log(...a);
 
   // ---------- Telegram ----------
@@ -131,7 +133,7 @@ export function createBot(env) {
     for (const [t, id] of Object.entries(next.tables.on)) {
       if (prev.tables.on[t] === id) continue;
       const m = Mn[id];
-      for (const [me, opp] of [[m.A, m.B], [m.B, m.A]]) { const c = captainOf(me); if (c) await send(c, `🍺 Ваш матч! ${B('Стол ' + t)}\n${roundName(id)}: ${B(me)} против ${B(opp)}`); }
+      for (const [me, opp] of [[m.A, m.B], [m.B, m.A]]) { const c = captainOf(me); if (c) await send(c, `🍺 Ваш матч! ${B('Стол ' + t)}\n${roundName(id)}: ${B(me)} против ${B(opp)}`, inline([[{ text: 'Открыть сетку', url: pageFor(me) }]])); }
     }
     for (const id of ORDER) {
       const a = Mp[id], b = Mn[id];
@@ -231,7 +233,7 @@ export function createBot(env) {
       const M = compute(S); let cur = '';
       for (const id of ORDER) if (M[id].ready && M[id].wi == null) { cur = `Сейчас идёт: ${B(roundName(id))}\n`; break; }
       if (M['4-0'].win) cur = `🏆 Победитель: ${B(M['4-0'].win)}\n`;
-      return send(chat, cur + 'Сетка обновляется онлайн:', inline([[{ text: 'Открыть сетку', url: PAGE_URL }]]));
+      return send(chat, cur + 'Сетка обновляется онлайн' + (team ? `, ваша команда ${B(team)} будет подсвечена:` : ':'), inline([[{ text: 'Открыть сетку', url: pageFor(team) }]]));
     }
     if (text === '⏳ Очередь' || text === '/queue') return send(chat, queueText(S, team));
     if (text === '👥 Моя команда' || text === '/team') {
