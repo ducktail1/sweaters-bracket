@@ -3,7 +3,7 @@ export const ROUNDS = ['1/16 финала', '1/8 финала', 'Четверт�
 export const R = ROUNDS.length;
 
 export function blank() {
-  return { title: 'Турнирная сетка', teams: Array(32).fill(''), res: {}, regOpen: true, tables: { n: 4, on: {} }, renamed: {} };
+  return { title: 'Турнирная сетка', teams: Array(32).fill(''), res: {}, regOpen: true, drawn: false, tables: { n: 4, on: {} }, renamed: {} };
 }
 
 const num = v => (v === '' || v == null || isNaN(+v) ? null : Math.max(0, Math.floor(+v)));
@@ -14,6 +14,8 @@ export function clean(x) {
   if (typeof x.title === 'string') o.title = x.title.slice(0, 80);
   if (Array.isArray(x.teams)) o.teams = Array.from({ length: 32 }, (_, i) => (typeof x.teams[i] === 'string' ? x.teams[i].slice(0, 60) : ''));
   if (typeof x.regOpen === 'boolean') o.regOpen = x.regOpen;
+  // Прошла ли жеребьёвка. До неё состав и число команд видит только организатор. В старых файлах поля нет: закрыта регистрация = жеребьёвка была.
+  o.drawn = typeof x.drawn === 'boolean' ? x.drawn : !o.regOpen;
   if (x.tables && typeof x.tables === 'object') {
     o.tables.n = Math.min(16, Math.max(1, Math.floor(+x.tables.n) || 4));
     const on = x.tables.on && typeof x.tables.on === 'object' ? x.tables.on : {};
@@ -89,6 +91,7 @@ export function serialize(S) {
   const res = keys.map(k => '    ' + JSON.stringify(k) + ': ' + JSON.stringify(S.res[k])).join(',\n');
   return '{\n  "title": ' + JSON.stringify(S.title) + ',\n  "teams": [\n' +
     S.teams.map(t => '    ' + JSON.stringify(t)).join(',\n') + '\n  ],\n  "regOpen": ' + JSON.stringify(S.regOpen ?? true) +
+    ',\n  "drawn": ' + JSON.stringify(!!S.drawn) +
     ',\n  "tables": ' + JSON.stringify(S.tables ?? { n: 4, on: {} }) +
     ',\n  "renamed": ' + JSON.stringify(S.renamed ?? {}) +
     ',\n  "res": {' + (res ? '\n' + res + '\n  ' : '') + '}\n}\n';
@@ -153,7 +156,7 @@ export function applyOp(st, op) {
     if (teams.some((x, i) => x !== st.teams[i])) { st.res = {}; st.tables.on = {}; }
     st.teams = teams;
     st.title = String(op.title || '').trim().slice(0, 80) || 'Турнирная сетка';
-    if (op.close !== false) st.regOpen = false;
+    if (op.close !== false) { st.regOpen = false; st.drawn = true; }
     return null;
   }
   if (op.type === 'add') {
@@ -193,7 +196,7 @@ export function applyOp(st, op) {
   }
   if (op.type === 'restore') {
     const p = clean(op.state);
-    st.title = p.title; st.teams = p.teams; st.res = p.res; st.regOpen = p.regOpen; st.tables = p.tables; st.renamed = p.renamed;
+    st.title = p.title; st.teams = p.teams; st.res = p.res; st.regOpen = p.regOpen; st.drawn = p.drawn; st.tables = p.tables; st.renamed = p.renamed;
     return null;
   }
   return 'Неизвестное действие';

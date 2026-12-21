@@ -1,0 +1,29 @@
+name: Снимок сетки для бота
+# Картинка делается только когда меняется сетка (или вид сайта). Бот присылает последнюю по кнопке «Сетка».
+on:
+  push:
+    branches: [main]
+    paths: [bracket.json, index.html, app.js, bracket.js, logo.png, .github/snapshot/**, .github/workflows/snapshot.yml]
+  workflow_dispatch:
+concurrency:
+  group: snapshot
+  cancel-in-progress: true
+jobs:
+  shot:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Снимки (общий выкладывается сразу, затем по командам)
+        run: |
+          cd .github/snapshot
+          npm i --no-save --no-package-lock --silent --no-audit --no-fund playwright-core@1
+          python3 -m http.server 8080 -d "$GITHUB_WORKSPACE" >/dev/null 2>&1 &
+          sleep 0.5
+          node shot.mjs http://localhost:8080/ /tmp/out general
+          echo '{"teams":{}}' > /tmp/out/index.json
+          GITHUB_TOKEN=${{ github.token }} bash push.sh
+          # Затем снимки по командам: бот берёт их, как только они появятся.
+          node shot.mjs http://localhost:8080/ /tmp/out teams
+          GITHUB_TOKEN=${{ github.token }} bash push.sh

@@ -24,6 +24,9 @@ const ASK_RENAME = 'Новое название команды?';
 
 export async function webhookSecret(token) { return hex(await sha256('hook:' + token)).slice(0, 48); }
 
+// file_id снимков, уже загруженных в Telegram (живёт, пока жив экземпляр воркера).
+const SNAP_IDS = new Map();
+
 export function createBot(env) {
   const TOKEN = env.TELEGRAM_TOKEN, GH = env.GH_TOKEN, REPO = env.REPO || 'ducktail1/sweaters-bracket';
   const BRANCH = env.BRANCH || 'main';
@@ -106,6 +109,35 @@ export function createBot(env) {
     throw new Error('Не получилось сохранить список капитанов');
   }
 
+  // ---------- снимок сетки ----------
+  // Картинки делает GitHub Actions только при изменении сетки (ветка snapshot: bracket.jpg, teams/*.jpg, snapshot.json).
+  // Бот её не создаёт, а только пересылает; Telegram запоминает файл, и тот же снимок второй раз не загружается.
+  async function sendSnapshot(chat, cur, bracketSha, kb, team) {
+    try {
+      const r = await gh('snapshot.json?ref=snapshot&t=' + Date.now());
+      if (!r.ok) return null;
+      const meta = JSON.parse(dec8.decode(fromB64((await r.json()).content)));
+      const stale = bracketSha && meta.bracket !== bracketSha;
+      // Снимок с подсвеченной командой капитана, если он есть; иначе общий.
+      const path = (team && meta.teams?.[team]) || 'bracket.jpg', key = meta.bracket + ':' + path;
+      const at = meta.at ? new Date(meta.at).toLocaleTimeString('ru-RU', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit' }) : '';
+      const caption = cur + (path !== 'bracket.jpg' ? `Ваша команда ${B(team)} отмечена зелёным.\n` : '') +
+        (stale ? 'Снимок обновляется, свежий будет секунд через 20.' : at ? `Снимок на ${at}.` : '') + ' Онлайн-сетка по кнопке:';
+      const extra = { chat_id: chat, caption, parse_mode: 'HTML', ...kb };
+      const known = SNAP_IDS.get(key);
+      if (known) { const m = await tg('sendPhoto', { ...extra, photo: known }); if (m) return m; }
+      const img = await fetch(API + path + '?ref=snapshot', { headers: { Authorization: 'Bearer ' + GH, Accept: 'application/vnd.github.raw', 'User-Agent': 'sweaters-bracket-bot' } });
+      if (!img.ok) return null;
+      const fd = new FormData();
+      for (const [k, v] of Object.entries(extra)) fd.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+      fd.append('photo', new Blob([await img.arrayBuffer()], { type: 'image/jpeg' }), 'bracket.jpg');
+      const j = await (await fetch(`https://api.telegram.org/bot${TOKEN}/sendPhoto`, { method: 'POST', body: fd })).json();
+      if (!j.ok) { log('Telegram sendPhoto', j.description); return null; }
+      SNAP_IDS.set(key, j.result.photo.at(-1).file_id);
+      return j.result;
+    } catch (e) { log('снимок', e.message); return null; }
+  }
+
   // ---------- сетка ----------
   async function loadBracket() { const f = await readFile('bracket.json'); return { S: clean(f.text ? JSON.parse(f.text) : null), sha: f.sha }; }
 
@@ -165,10 +197,11 @@ export function createBot(env) {
     if (M['3rd'].win === name) return '🥉 Третье место!';
     const lost = ORDER.find(id => M[id].lose === name && id !== '3-0' && id !== '3-1');
     if (lost) return `Выбыли: ${roundName(lost)}, победила команда ${B(M[lost].win)}.`;
-    if (!Object.keys(st.res).length && st.regOpen) return 'Ждём окончания регистрации и жеребьёвки.';
+    if (!st.drawn) return 'Ждём окончания регистрации и жеребьёвки.';
     return 'Ждёте соперника из предыдущего матча.';
   }
   function queueText(S, team) {
+    if (!S.drawn) return 'Очередь появится после жеребьёвки.' + (team ? `\n\nВаша команда: ${B(team)}` : '');
     const M = compute(S), nx = queue(S, M);
     let t = `${B('Столы')}\n`;
     for (let i = 1; i <= S.tables.n; i++) { const id = S.tables.on[i]; t += `${i}. ` + (id ? `${esc(M[id].A)} — ${esc(M[id].B)}` : 'свободен') + '\n'; }
@@ -239,7 +272,10 @@ export function createBot(env) {
       const M = compute(S); let cur = '';
       for (const id of ORDER) if (M[id].ready && M[id].wi == null) { cur = `Сейчас идёт: ${B(roundName(id))}\n`; break; }
       if (M['4-0'].win) cur = `🏆 Победитель: ${B(M['4-0'].win)}\n`;
-      return send(chat, cur + 'Сетка обновляется онлайн' + (team ? `, ваша команда ${B(team)} будет подсвечена:` : ':'), inline([[{ text: 'Открыть сетку', url: pageFor(team) }]]));
+      const kb = inline([[{ text: 'Открыть сетку', url: pageFor(team) }]]);
+      const txt = cur + 'Сетка обновляется онлайн' + (team ? `, ваша команда ${B(team)} будет подсвечена:` : ':');
+      if (!S.drawn) return send(chat, 'Пары появятся после жеребьёвки.', kb);
+      return (await sendSnapshot(chat, cur, ctx.sha, kb, team)) || send(chat, txt, kb);
     }
     if (text === '⏳ Очередь' || text === '/queue') return send(chat, queueText(S, team));
     if (text === '👥 Моя команда' || text === '/team') {
@@ -249,7 +285,7 @@ export function createBot(env) {
     if (text === '📝 Регистрация' || text === '/register') {
       if (team) return send(chat, `Вы уже зарегистрировали команду ${B(team)}. С одного аккаунта можно только одну.`, S.regOpen ? inline([[{ text: '✏️ Переименовать', callback_data: 'rename' }, { text: '❌ Отменить', callback_data: 'unreg?' }]]) : {});
       if (!S.regOpen) return send(chat, 'Регистрация закрыта.');
-      if (S.teams.filter(Boolean).length >= 32) return send(chat, 'Все 32 места заняты 😔');
+      if (S.teams.filter(Boolean).length >= 32) return send(chat, 'Свободных мест нет 😔');
       return ask(chat, `${ASK_REG} Напишите название в ответ на это сообщение.`, 'Название команды');
     }
     if (admin && (text === '✏️ Результат' || text === '/result')) return resultMenu(chat, S);
@@ -270,13 +306,13 @@ export function createBot(env) {
       if (st.teams.some(t => t && t.toLowerCase() === name.toLowerCase() && t !== old)) return 'Такое название уже занято. Придумайте другое.';
       if (old) { const i = st.teams.indexOf(old); if (i >= 0) { st.teams[i] = name; return; } }
       const i = st.teams.findIndex(t => !t);
-      if (i < 0) return 'Все 32 места заняты 😔';
+      if (i < 0) return 'Свободных мест нет 😔';
       st.teams[i] = name;
     }, old ? `Переименование: ${old} → ${name}` : `Регистрация: ${name}`);
     if (err) return send(chat, err);
     ctx.P = await changePlayers(P => { P[uid] = { team: name, user: u.username || '' }; }, old ? 'Капитан: переименование' : 'Капитан: регистрация');
     log(old ? 'переименование' : 'регистрация', name);
-    return send(chat, old ? `Готово, теперь вы ${B(name)}.` : `✅ Команда ${B(name)} зарегистрирована! Мест занято: ${ctx.S.teams.filter(Boolean).length} из 32.\nКогда будет жеребьёвка и ваш матч, я напишу.`, keyboard(u));
+    return send(chat, old ? `Готово, теперь вы ${B(name)}.` : `✅ Команда ${B(name)} зарегистрирована!\nКогда будет жеребьёвка и ваш матч, я напишу.`, keyboard(u));
   }
 
   async function saveResult(u, chat, id, wi, m0, ctx) {
@@ -331,11 +367,11 @@ export function createBot(env) {
       const err = await commit(ctx, st => { delete st.res[id]; }, `${roundName(id)}: стёрт результат ${m.A} — ${m.B} (бот)`);
       return send(chat, err || 'Результат стёрт, матч снова в очереди.');
     }
-    if (d === 'reg') { const err = await commit(ctx, st => { st.regOpen = !st.regOpen; }, 'Регистрация: переключение'); return send(chat, err || `Регистрация ${ctx.S.regOpen ? 'открыта' : 'закрыта'}.`, manageMenu(ctx.S, isOwner(u))); }
+    if (d === 'reg') { const err = await commit(ctx, st => { st.regOpen = !st.regOpen; if (st.regOpen) st.drawn = false; }, 'Регистрация: переключение'); return send(chat, err || `Регистрация ${ctx.S.regOpen ? 'открыта' : 'закрыта'}.`, manageMenu(ctx.S, isOwner(u))); }
     if (d.startsWith('tb:')) { const err = await commit(ctx, st => { st.tables.n = Math.min(16, Math.max(1, st.tables.n + (d === 'tb:+' ? 1 : -1))); }, 'Количество столов'); return send(chat, err || `Столов: ${ctx.S.tables.n}.`, manageMenu(ctx.S, isOwner(u))); }
     if (d === 'wipe?' && isOwner(u)) return send(chat, '🧹 Очистить турнир полностью?\nУдалятся все команды, результаты, столы и капитаны. Регистрация откроется заново. Название и число столов останутся.', inline([[{ text: '🧹 Да, очистить всё', callback_data: 'wipe!' }, { text: 'Нет', callback_data: 'noop' }]]));
     if (d === 'wipe!' && isOwner(u)) {
-      const err = await commit(ctx, st => { const b = blank(); st.teams = b.teams; st.res = {}; st.renamed = {}; st.tables.on = {}; st.regOpen = true; }, 'Полная очистка турнира (бот)');
+      const err = await commit(ctx, st => { const b = blank(); st.teams = b.teams; st.res = {}; st.renamed = {}; st.tables.on = {}; st.regOpen = true; st.drawn = false; }, 'Полная очистка турнира (бот)');
       if (err) return send(chat, err);
       ctx.P = await changePlayers(P => { for (const k of Object.keys(P)) delete P[k]; }, 'Капитаны: полная очистка');
       log('очистка', u.username);
@@ -348,7 +384,7 @@ export function createBot(env) {
     }
     if (d.startsWith('draw!')) {
       const k = S.tables.n;
-      const err = await commit(ctx, st => { st.teams = draw(st.teams); st.res = {}; st.tables.on = {}; st.tables.n = k; st.regOpen = false; }, `Жеребьёвка (бот), столов: ${k}`);
+      const err = await commit(ctx, st => { st.teams = draw(st.teams); st.res = {}; st.tables.on = {}; st.tables.n = k; st.regOpen = false; st.drawn = true; }, `Жеребьёвка (бот), столов: ${k}`);
       if (err) return send(chat, err);
       log('жеребьёвка');
       return send(chat, `🎲 Готово! Столов: ${k}. Первые матчи уже рассажены, капитаны получили сообщения.`, inline([[{ text: 'Открыть сетку', url: PAGE_URL }]]));
@@ -400,7 +436,7 @@ export function createBot(env) {
     api,
     // Одно обновление от Telegram (вебхук).
     async handleUpdate(up) {
-      const S = (await loadBracket()).S, ctx = { S, P: withTeams(S, (await loadPlayers()).P) };
+      const { S, sha } = await loadBracket(), ctx = { S, sha, P: withTeams(S, (await loadPlayers()).P) };
       try {
         if (up.message) await onMessage(up.message, ctx);
         else if (up.callback_query) await onCallback(up.callback_query, ctx);
