@@ -36,9 +36,10 @@
   ],
   "regOpen": false,
   "drawn": true,
-  "tables": {"n":2,"on":{"1":"2-2","2":"2-1"}},
+  "tables": {"n":2,"on":{"1":"2-2","2":"2-3"}},
   "renamed": {},
   "res": {
-    "2-0": {"a":null,"b":null,"w":0}
+    "2-0": {"a":null,"b":null,"w":0},
+    "2-1": {"a":null,"b":null,"w":1}
   }
 }
