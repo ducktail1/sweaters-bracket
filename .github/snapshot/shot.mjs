@@ -25,7 +25,7 @@ async function open() {
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => document.querySelector('#rounds')?.children.length > 0);
   await page.evaluate(() => document.fonts.ready);
-  await page.addStyleTag({ content: '.board{overflow:visible}#rounds{padding:4px}' }); // рамки крайних матчей не обрезаются
+  await page.addStyleTag({ content: '.board{overflow:visible;max-height:none}#rounds{padding:4px}' }); // рамки крайних матчей не обрезаются
   return page;
 }
 async function shot(page, name, path) {

@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=22';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=23';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -380,11 +380,11 @@ setInterval(pull, 20000);
 // а по окончании масштаб фиксируется через CSS zoom, и прокрутка подгоняется так, чтобы картинка не сдвинулась.
 {
   const board = document.querySelector('.board'), rounds = $('rounds'), R = $('zR');
-  const MIN = 25, MAX = 150;
+  const MIN = 25, MAX = 100;
   const clamp = v => Math.min(MAX, Math.max(MIN, v));
-  let z = +store.get('zoom') || 100, live = null; // live: {v, cx, cy, fx, fy} — жест в процессе
+  let z = clamp(+store.get('zoom') || 100), live = null; // live: {v, cx, cy, fx, fy} — жест в процессе
   const show = v => { R.value = Math.round(v); $('zV').textContent = Math.round(v) + '%'; };
-  const center = () => { const b = board.getBoundingClientRect(); return [b.left + b.width / 2, Math.min(innerHeight, Math.max(0, b.top + b.height / 2)) || innerHeight / 2]; };
+  const center = () => { const b = board.getBoundingClientRect(); return [b.left + b.width / 2, (Math.max(b.top, 0) + Math.min(b.bottom, innerHeight)) / 2]; };
   // Предпросмотр: точка под (cx, cy) остаётся на месте.
   const preview = (v, cx, cy) => {
     v = clamp(v);
@@ -408,8 +408,7 @@ setInterval(pull, 20000);
     rounds.style.zoom = z / 100; show(z); store.set('zoom', Math.round(z) === 100 ? null : String(z));
     const r = rounds.getBoundingClientRect();
     board.scrollLeft += r.left + fx * r.width - cx;
-    const dy = r.top + fy * r.height - cy;
-    if (Math.abs(dy) >= 1) scrollBy({ top: dy, behavior: 'instant' });
+    board.scrollTop += r.top + fy * r.height - cy; // прокручивается только сетка, страница стоит
   };
   const set = (v, cx, cy) => { preview(v, cx, cy); commit(); };
   rounds.style.zoom = z / 100; show(z);
@@ -417,7 +416,7 @@ setInterval(pull, 20000);
   R.addEventListener('change', commit);
   $('zOut').onclick = () => set(z - 10);
   $('zIn').onclick = () => set(z + 10);
-  $('zFit').onclick = () => { const w = rounds.getBoundingClientRect().width / (z / 100); set(Math.floor(board.clientWidth / w * 100)); board.scrollLeft = 0; };
+  $('zFit').onclick = () => { const w = rounds.getBoundingClientRect().width / (z / 100); set(Math.floor(board.clientWidth / w * 100)); board.scrollLeft = board.scrollTop = 0; };
   let pinch = null;
   const mid = t => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
   const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
