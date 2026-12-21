@@ -232,11 +232,30 @@ export function createBot(env) {
     if (!team) return send(chat, S.regOpen ? 'Вы ещё не в команде. Нажмите 📝 Регистрация или попросите капитана прислать приглашение.' : 'У вас нет команды в этом турнире.');
     const rows = [];
     if (isCap(P, uid)) {
+      rows.push([{ text: P[uid].phone ? '📱 Изменить телефон' : '📱 Указать телефон', callback_data: 'phone' }]);
       if (Object.values(P).filter(p => p.team === team).length < MAX_PLAYERS) rows.push([{ text: '➕ Добавить напарника', callback_data: 'invite' }]);
       for (const k of Object.keys(P)) if (P[k].team === team && P[k].role === 'm') rows.push([{ text: '❌ Убрать ' + nick(P[k]), callback_data: 'kick?' + k }]);
       if (S.regOpen && !Object.keys(S.res).length) rows.push([{ text: '✏️ Переименовать', callback_data: 'rename' }, { text: '❌ Отменить регистрацию', callback_data: 'unreg?' }]);
     } else rows.push([{ text: '🚪 Выйти из команды', callback_data: 'leave?' }]);
-    return send(chat, `${B(team)}\n${where(team, S)}\n\n${rosterText(P, team)}`, inline(rows));
+    const ph = isCap(P, uid) ? `\nТелефон для связи: ${P[uid].phone ? esc(P[uid].phone) : 'не указан'}` : '';
+    return send(chat, `${B(team)}\n${where(team, S)}\n\n${rosterText(P, team)}${ph}`, inline(rows));
+  }
+
+  // ---------- телефон капитана ----------
+  // Номер для связи с командой хранится только в players.enc (зашифрован), его видят админы в «👥 Команды».
+  const normPhone = t => {
+    const d = String(t || '').replace(/\D/g, '');
+    if (d.length === 11 && d[0] === '8') return '+7' + d.slice(1);
+    if (d.length === 10) return '+7' + d;
+    return d.length >= 10 && d.length <= 15 ? '+' + d : null;
+  };
+  const askPhone = chat => send(chat, '📱 Оставьте номер телефона для связи с командой: нажмите кнопку ниже или напишите номер сообщением. Его увидят только организаторы.',
+    { reply_markup: { keyboard: [[{ text: '📱 Отправить мой номер', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true, input_field_placeholder: '+7 999 123-45-67' } });
+  async function savePhone(u, chat, raw, ctx) {
+    const uid = String(u.id), phone = normPhone(raw);
+    if (!phone) return send(chat, 'Не похоже на номер телефона. Напишите, например, +7 999 123-45-67.');
+    ctx.P = await changePlayers(P => { if (P[uid]) P[uid].phone = phone; }, 'Капитан: телефон');
+    return send(chat, `Записал номер ${esc(phone)}. Спасибо!`, keyboard(u));
   }
 
   // ---------- тексты ----------
@@ -320,6 +339,9 @@ export function createBot(env) {
     const asked = msg.reply_to_message?.from?.is_bot ? msg.reply_to_message.text || '' : '';
 
     if (asked.startsWith(ASK_REG) || asked.startsWith(ASK_RENAME)) return onTeamName(u, chat, text, asked.startsWith(ASK_RENAME), ctx);
+    // Телефон: кнопка «Отправить мой номер» или номер текстом — только от капитана.
+    if (msg.contact && isCap(P, uid)) return savePhone(u, chat, msg.contact.phone_number, ctx);
+    if (isCap(P, uid) && /^\+?[\d\s()\-]{10,20}$/.test(text)) return savePhone(u, chat, text, ctx);
 
     const join = text.match(/^\/start j([0-9a-f]{16})$/);
     if (join) return joinTeam(u, chat, join[1], ctx);
@@ -372,9 +394,11 @@ export function createBot(env) {
       st.teams[i] = name;
     }, old ? `Переименование: ${old} → ${name}` : `Регистрация: ${name}`);
     if (err) return send(chat, err);
-    ctx.P = await changePlayers(P => { for (const k of Object.keys(P)) if (old && P[k].team === old) P[k].team = name; P[uid] = { team: name, user: u.username || '' }; }, old ? 'Капитан: переименование' : 'Капитан: регистрация');
+    ctx.P = await changePlayers(P => { for (const k of Object.keys(P)) if (old && P[k].team === old) P[k].team = name; P[uid] = { ...(P[uid] || {}), team: name, user: u.username || '' }; }, old ? 'Капитан: переименование' : 'Капитан: регистрация');
     log(old ? 'переименование' : 'регистрация', name);
-    return send(chat, old ? `Готово, теперь вы ${B(name)}.` : `✅ Команда ${B(name)} зарегистрирована!\nКогда будет жеребьёвка и ваш матч, я напишу.`, keyboard(u));
+    if (old) return send(chat, `Готово, теперь вы ${B(name)}.`, keyboard(u));
+    await send(chat, `✅ Команда ${B(name)} зарегистрирована!\nКогда будет жеребьёвка и ваш матч, я напишу.`);
+    return askPhone(chat);
   }
 
   async function saveResult(u, chat, id, wi, m0, ctx) {
@@ -398,6 +422,7 @@ export function createBot(env) {
     const { S } = ctx, team = ctx.P[uid]?.team;
     if (team && !isCap(ctx.P, uid) && (d === 'rename' || d.startsWith('unreg'))) return send(chat, 'Это может сделать только капитан.');
     if (d === 'rename') return S.regOpen ? ask(chat, `${ASK_RENAME} Напишите в ответ на это сообщение.`, 'Название команды') : send(chat, 'Регистрация закрыта.');
+    if (d === 'phone' && team && isCap(ctx.P, uid)) return askPhone(chat);
     if (d === 'invite' && team && isCap(ctx.P, uid)) return send(chat, `Перешлите эту ссылку напарнику. Открыв её, он попадёт в ${B(team)} и будет получать те же оповещения:\n${await inviteLink(team)}`, { link_preview_options: { is_disabled: true } });
     if (d === 'leave?' && team && !isCap(ctx.P, uid)) return send(chat, `Выйти из команды ${B(team)}?`, inline([[{ text: 'Да, выйти', callback_data: 'leave!' }, { text: 'Нет', callback_data: 'noop' }]]));
     if (d === 'leave!' && team && !isCap(ctx.P, uid)) {
@@ -472,7 +497,7 @@ export function createBot(env) {
     if (d === 'teams') {
       const started = Object.keys(S.res).length > 0;
       const list = S.teams.map((t, i) => [t, i]).filter(([t]) => t);
-      const capOf = t => { const ms = Object.keys(ctx.P).filter(k => ctx.P[k].team === t), c = ms.find(k => ctx.P[k].role !== 'm'); return (c && ctx.P[c].user ? ' · @' + ctx.P[c].user : '') + (ms.length > 1 ? ` +${ms.length - (c ? 1 : 0)}` : ''); };
+      const capOf = t => { const ms = Object.keys(ctx.P).filter(k => ctx.P[k].team === t), c = ms.find(k => ctx.P[k].role !== 'm'); return (c && ctx.P[c].user ? ' · @' + ctx.P[c].user : '') + (c && ctx.P[c].phone ? ' · ' + ctx.P[c].phone : '') + (ms.length > 1 ? ` +${ms.length - (c ? 1 : 0)}` : ''); };
       const txt = `${B('Команды')} (${list.length})\n` + (list.map(([t], k) => `${k + 1}. ${esc(t)}${esc(capOf(t))}`).join('\n') || 'пока никого');
       return send(chat, txt, started || !list.length ? {} : inline(list.map(([t, i]) => [{ text: '❌ ' + t, callback_data: 'rm?' + i }])));
     }
