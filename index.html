@@ -91,9 +91,9 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
 .qt{display:inline-block;margin-right:8px;font-weight:700;color:var(--play)}.q.nx .qt{color:var(--ink)}
 .m{position:relative}.m.live{border-color:var(--play);box-shadow:0 0 0 2px var(--play)}
 .m.nxt{border:2px dashed #ffc42e99}
-.tq{position:absolute;right:0;top:0;bottom:0;width:34px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:#3a3220;color:var(--play);font-size:15px;font-weight:700;z-index:1}
+.tq{position:absolute;right:0;top:0;bottom:0;width:34px;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:#3a3220;color:var(--play);font-size:15px;font-weight:700}
 .tq i{font-style:normal;font-size:12px}
-.tb{position:absolute;right:40px;top:-1px;background:var(--play);color:#111;font-size:11px;font-weight:700;padding:1px 6px;border-radius:0 0 4px 4px;z-index:1}
+.tb{position:absolute;right:40px;top:-1px;background:var(--play);color:#111;font-size:11px;font-weight:700;padding:1px 6px;border-radius:0 0 4px 4px;z-index:3}
 .q.free{border-color:var(--line);color:var(--mut);font-weight:400}
 button.q.tset{min-height:0;font:600 14px var(--bf);border:2px dashed var(--acc);color:var(--ink);background:transparent;cursor:pointer}
 .tps{display:flex;flex-wrap:wrap;gap:6px}.tp{background:var(--card);border:2px solid var(--acc);border-radius:6px;padding:4px 10px;font-weight:600;font-size:14px}
@@ -114,7 +114,8 @@ body[data-hl=a] .tb i{animation:pulse 1.2s infinite}
 /* Вариант B: полосы слева */
 body[data-hl=b] .t.me{position:relative;color:var(--me);font-weight:700}
 body[data-hl=b] .m.mine:not(.live):not(.nxt){border-color:var(--me);box-shadow:0 0 0 1px var(--me)}
-body[data-hl=b] :is(.m.live,.m.nxt) .t.me::after{content:"";position:absolute;inset:3px;border:2px solid var(--me);border-radius:6px;z-index:2;pointer-events:none}
+body[data-hl=b] :is(.m.live,.m.nxt) .t.me::after{content:"";position:absolute;inset:0;border:2px solid var(--me);border-radius:4px;z-index:2;pointer-events:none}
+body[data-hl=b] .m.nxt .t.me::after{right:34px;border-radius:4px 0 0 4px} /* колонка ⏳ с номером остаётся снаружи */
 body[data-hl=b] .m.live{border-color:var(--play)}
 
 /* Вариант C: свечение */
@@ -267,6 +268,6 @@ body[data-hl=c] .tb i{animation:pulse 1.2s infinite}
 </dialog>
 
 <!-- v= меняем при каждой правке JS, чтобы Safari не держал старую версию из кэша -->
-<script type="module" src="app.js?v=16"></script>
+<script type="module" src="app.js?v=17"></script>
 </body>
 </html>

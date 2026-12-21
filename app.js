@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=16';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=17';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
