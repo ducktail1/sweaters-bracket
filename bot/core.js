@@ -24,6 +24,9 @@ const ASK_RENAME = 'Новое название команды?';
 
 export async function webhookSecret(token) { return hex(await sha256('hook:' + token)).slice(0, 48); }
 
+// file_id снимков, уже загруженных в Telegram (живёт, пока жив экземпляр воркера).
+const SNAP_IDS = new Map();
+
 export function createBot(env) {
   const TOKEN = env.TELEGRAM_TOKEN, GH = env.GH_TOKEN, REPO = env.REPO || 'ducktail1/sweaters-bracket';
   const BRANCH = env.BRANCH || 'main';
@@ -104,6 +107,31 @@ export function createBot(env) {
       await sleep(200 + Math.random() * 500);
     }
     throw new Error('Не получилось сохранить список капитанов');
+  }
+
+  // ---------- снимок сетки ----------
+  // Картинку делает GitHub Actions при каждом изменении bracket.json (ветка snapshot: bracket.jpg + snapshot.json).
+  // Бот её не создаёт, а только пересылает; Telegram запоминает файл, и тот же снимок второй раз не загружается.
+  async function sendSnapshot(chat, cur, bracketSha, kb) {
+    try {
+      const r = await gh('snapshot.json?ref=snapshot&t=' + Date.now());
+      if (!r.ok) return null;
+      const meta = JSON.parse(dec8.decode(fromB64((await r.json()).content)));
+      const stale = bracketSha && meta.bracket !== bracketSha;
+      const caption = cur + (stale ? 'Снимок обновляется, свежий будет через минуту. ' : '') + 'Онлайн-сетка на сайте:';
+      const extra = { chat_id: chat, caption, parse_mode: 'HTML', ...kb };
+      const known = SNAP_IDS.get(meta.jpg);
+      if (known) { const m = await tg('sendPhoto', { ...extra, photo: known }); if (m) return m; }
+      const img = await fetch(API + 'bracket.jpg?ref=snapshot', { headers: { Authorization: 'Bearer ' + GH, Accept: 'application/vnd.github.raw', 'User-Agent': 'sweaters-bracket-bot' } });
+      if (!img.ok) return null;
+      const fd = new FormData();
+      for (const [k, v] of Object.entries(extra)) fd.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
+      fd.append('photo', new Blob([await img.arrayBuffer()], { type: 'image/jpeg' }), 'bracket.jpg');
+      const j = await (await fetch(`https://api.telegram.org/bot${TOKEN}/sendPhoto`, { method: 'POST', body: fd })).json();
+      if (!j.ok) { log('Telegram sendPhoto', j.description); return null; }
+      SNAP_IDS.set(meta.jpg, j.result.photo.at(-1).file_id);
+      return j.result;
+    } catch (e) { log('снимок', e.message); return null; }
   }
 
   // ---------- сетка ----------
@@ -240,7 +268,10 @@ export function createBot(env) {
       const M = compute(S); let cur = '';
       for (const id of ORDER) if (M[id].ready && M[id].wi == null) { cur = `Сейчас идёт: ${B(roundName(id))}\n`; break; }
       if (M['4-0'].win) cur = `🏆 Победитель: ${B(M['4-0'].win)}\n`;
-      return send(chat, cur + 'Сетка обновляется онлайн' + (team ? `, ваша команда ${B(team)} будет подсвечена:` : ':'), inline([[{ text: 'Открыть сетку', url: pageFor(team) }]]));
+      const kb = inline([[{ text: 'Открыть сетку', url: pageFor(team) }]]);
+      const txt = cur + 'Сетка обновляется онлайн' + (team ? `, ваша команда ${B(team)} будет подсвечена:` : ':');
+      if (!S.drawn) return send(chat, 'Пары появятся после жеребьёвки.', kb);
+      return (await sendSnapshot(chat, cur, ctx.sha, kb)) || send(chat, txt, kb);
     }
     if (text === '⏳ Очередь' || text === '/queue') return send(chat, queueText(S, team));
     if (text === '👥 Моя команда' || text === '/team') {
@@ -401,7 +432,7 @@ export function createBot(env) {
     api,
     // Одно обновление от Telegram (вебхук).
     async handleUpdate(up) {
-      const S = (await loadBracket()).S, ctx = { S, P: withTeams(S, (await loadPlayers()).P) };
+      const { S, sha } = await loadBracket(), ctx = { S, sha, P: withTeams(S, (await loadPlayers()).P) };
       try {
         if (up.message) await onMessage(up.message, ctx);
         else if (up.callback_query) await onCallback(up.callback_query, ctx);

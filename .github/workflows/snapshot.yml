@@ -1,0 +1,35 @@
+name: Снимок сетки для бота
+# Картинка делается только когда меняется сетка (или вид сайта). Бот присылает последнюю по кнопке «Сетка».
+on:
+  push:
+    branches: [main]
+    paths: [bracket.json, index.html, app.js, bracket.js, logo.png, .github/snapshot/**, .github/workflows/snapshot.yml]
+  workflow_dispatch:
+concurrency:
+  group: snapshot
+  cancel-in-progress: true
+jobs:
+  shot:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Снимок сайта
+        run: |
+          cd .github/snapshot
+          npm i --no-save --no-package-lock --silent playwright-core@1
+          python3 -m http.server 8080 -d "$GITHUB_WORKSPACE" >/dev/null 2>&1 &
+          sleep 1
+          node shot.mjs http://localhost:8080/ /tmp/bracket.jpg
+      - name: Записать в ветку snapshot (одна картинка, без истории)
+        run: |
+          br=$(git rev-parse HEAD:bracket.json)
+          mkdir /tmp/snap && cd /tmp/snap
+          git init -q -b snapshot
+          cp /tmp/bracket.jpg .
+          jpg=$(git hash-object bracket.jpg)
+          printf '{"bracket":"%s","jpg":"%s","at":"%s"}\n' "$br" "$jpg" "$(date -u +%FT%TZ)" > snapshot.json
+          git add .
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Снимок сетки"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" snapshot
