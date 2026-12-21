@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=13';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=14';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -82,6 +82,7 @@ function render() {
   fillMy();
   $('editTeams').hidden = !token;
   $('addTeam').hidden = !token || !S.regOpen;
+  $('editTeam').hidden = !token || !S.teams.some(Boolean);
   $('login').hidden = !token;
   $('undo').hidden = !token || !hist.length;
   $('note').textContent = token
@@ -259,6 +260,34 @@ $('fN').addEventListener('submit', async e => {
   if (!(n >= 1 && n <= 16)) return ($('tnErr').textContent = 'От 1 до 16 столов.');
   const ok = await commit({ type: 'tables', n });
   if (ok) $('dlgN').close(); else $('tnErr').textContent = $('stText').textContent;
+});
+// Переименовать или удалить одну команду. Результаты привязаны к месту в сетке и при переименовании сохраняются.
+const canDel = () => S.regOpen && !Object.keys(S.res).length;
+function eHint() {
+  $('eErr').textContent = canDel() ? 'Удалить можно до жеребьёвки. Капитан в боте увидит новое название.' : 'Результаты сохранятся. После жеребьёвки команду не удалить: если она не пришла, отметьте победителем соперника.';
+}
+$('editTeam').onclick = () => {
+  const list = S.teams.filter(Boolean).sort((a, b) => a.localeCompare(b, 'ru'));
+  $('eSel').innerHTML = list.map(t => `<option>${esc(t)}</option>`).join('');
+  if (my && list.includes(my)) $('eSel').value = my;
+  $('eName').value = $('eSel').value; $('eDel').hidden = !canDel(); eHint();
+  $('dlgE').showModal(); $('eTitle').focus();
+};
+$('eSel').addEventListener('change', () => { $('eName').value = $('eSel').value; eHint(); });
+$('eCancel').onclick = () => $('dlgE').close();
+$('eDel').onclick = async () => {
+  const name = $('eSel').value; if (!name) return;
+  const ok = await commit({ type: 'remove', name });
+  if (ok) $('dlgE').close(); else $('eErr').textContent = $('stText').textContent;
+};
+$('fE').addEventListener('submit', async e => {
+  e.preventDefault();
+  const from = $('eSel').value, to = $('eName').value.replace(/\s+/g, ' ').trim();
+  if (!from) return;
+  if (to === from) return $('dlgE').close();
+  const ok = await commit({ type: 'rename', from, to });
+  if (ok) { if (my === from) { my = to; store.set(MY, to); render(); } $('dlgE').close(); }
+  else $('eErr').textContent = $('stText').textContent;
 });
 $('aCancel').onclick = () => $('dlgA').close();
 $('fA').addEventListener('submit', async e => {

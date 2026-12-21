@@ -5,7 +5,7 @@
 //   bracket.json     сетка, столы, открыта ли регистрация (его же правит сайт)
 //   players.enc      капитаны { telegramId: { team, user } }, зашифровано ключом из токена бота
 //   bot-state.json   состояние сетки, о котором бот уже разослал новости (чтобы не слать дважды)
-import { blank, clean, compute, serialize, ROUNDS, roundName, assign, queue, tableOf, draw, ORDER, applyOp, opMessage } from '../bracket.js';
+import { blank, clean, compute, serialize, ROUNDS, roundName, assign, queue, tableOf, draw, ORDER, applyOp, opMessage, teamOf } from '../bracket.js';
 import { news } from '../news.js';
 
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -91,6 +91,8 @@ export function createBot(env) {
     if (f.text) try { P = await decP(f.text); } catch { log('players.enc не расшифровался (сменили токен бота?)'); }
     return { P, sha: f.sha };
   }
+  // Капитаны записаны под именем при регистрации; после переименования или удаления на сайте берём нынешнее имя.
+  const withTeams = (S, P) => Object.fromEntries(Object.entries(P).map(([k, v]) => [k, { ...v, team: teamOf(S, v.team) }]));
   // change(P) меняет список капитанов; при гонке читаем заново и повторяем.
   async function changePlayers(change, message) {
     for (let n = 0; n < 4; n++) {
@@ -126,7 +128,7 @@ export function createBot(env) {
     if (f.text === txt) return;
     if (!(await writeFile('bot-state.json', txt, f.sha, 'Бот: разослал новости'))) return;
     const prev = f.text ? clean(JSON.parse(f.text)) : blank();
-    P ||= (await loadPlayers()).P;
+    P = withTeams(next, P || (await loadPlayers()).P);
     const captainOf = name => Object.keys(P).find(k => P[k].team === name);
     if (CHAT_ID) for (const m of news(f.text ? prev : null, next)) await send(CHAT_ID, m + `\n\n<a href="${esc(PAGE_URL)}">Сетка онлайн</a>`);
     const Mp = compute(prev), Mn = compute(next);
@@ -375,7 +377,7 @@ export function createBot(env) {
     const op = body.op || {};
     if (op.type === 'login') return { status: 200, ok: true };
     const ctx = {};
-    if (!['result', 'teams', 'add', 'tables', 'restore'].includes(op.type)) return { status: 400, error: 'Неизвестное действие' };
+    if (!['result', 'teams', 'add', 'tables', 'restore', 'rename', 'remove'].includes(op.type)) return { status: 400, error: 'Неизвестное действие' };
     const change = st => applyOp(st, op), message = opMessage(op);
     const err = await commit(ctx, change, message);
     if (err) return { status: 409, error: err };
@@ -386,7 +388,7 @@ export function createBot(env) {
     api,
     // Одно обновление от Telegram (вебхук).
     async handleUpdate(up) {
-      const ctx = { S: (await loadBracket()).S, P: (await loadPlayers()).P };
+      const S = (await loadBracket()).S, ctx = { S, P: withTeams(S, (await loadPlayers()).P) };
       try {
         if (up.message) await onMessage(up.message, ctx);
         else if (up.callback_query) await onCallback(up.callback_query, ctx);
