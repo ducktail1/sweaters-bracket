@@ -24,6 +24,10 @@ const ASK_RENAME = 'Новое название команды?';
 
 export async function webhookSecret(token) { return hex(await sha256('hook:' + token)).slice(0, 48); }
 
+// Статистика бота копится в памяти и раз в ~30 секунд дописывается в stats.enc (ветка stats, чтобы не пересобирать сайт).
+const PENDING = { n: 0, kinds: {}, users: {}, errors: [], last: 0 };
+const ST_BRANCH = 'stats';
+
 // file_id снимков, уже загруженных в Telegram (живёт, пока жив экземпляр воркера).
 const SNAP_IDS = new Map();
 
@@ -49,6 +53,7 @@ export function createBot(env) {
         if (j.ok) return j.result;
         if (j.parameters?.retry_after && j.parameters.retry_after < 10) { await sleep(j.parameters.retry_after * 1000); continue; }
         log('Telegram', method, j.description);
+        if (!/blocked by the user|chat not found|message is not modified|query is too old/.test(j.description || '')) trackError('Telegram ' + method, j.description);
         return null;
       } catch (e) { log('Telegram сеть', method, e.message); await sleep(1000); }
     }
@@ -75,6 +80,80 @@ export function createBot(env) {
     if (r.ok) return (await r.json()).content.sha;
     if (r.status === 409 || r.status === 422) return null;
     throw new Error(`GitHub ${r.status} при записи ${path}: ${(await r.text()).slice(0, 200)}`);
+  }
+
+  // ---------- статистика ----------
+  const STATS_KINDS = { '📝 Регистрация': 'Регистрация', '/register': 'Регистрация', '🏆 Сетка': 'Сетка', '/bracket': 'Сетка', '⏳ Очередь': 'Очередь', '/queue': 'Очередь',
+    '👥 Моя команда': 'Моя команда', '/team': 'Моя команда', '/start': 'Старт', '/menu': 'Старт', '✏️ Результат': 'Админ: результат', '📋 Таблица': 'Админ: таблица', '⚙️ Управление': 'Админ: управление' };
+  function kindOf(up) {
+    const t = (up.message?.text || '').trim();
+    if (up.message?.contact) return 'Телефон';
+    if (t.startsWith('/start j')) return 'Вход по приглашению';
+    if (STATS_KINDS[t]) return STATS_KINDS[t];
+    if (up.callback_query) { const d = up.callback_query.data || ''; return d === 'invite' ? 'Пригласить напарника' : /^(w:|m:|res|fix)/.test(d) ? 'Админ: результат' : /^(stats|teams|reg|draw|tb:|wipe|rm)/.test(d) ? 'Админ: управление' : 'Кнопка'; }
+    return up.message?.reply_to_message ? 'Ответ боту' : 'Другое';
+  }
+  async function track(up) {
+    const from = up.message?.from || up.callback_query?.from; if (!from) return;
+    const h = hex(await sha256('u:' + TOKEN + ':' + from.id)).slice(0, 12); // в файле не id, а хэш
+    PENDING.n++; const k = kindOf(up); PENDING.kinds[k] = (PENDING.kinds[k] || 0) + 1; PENDING.users[h] = (PENDING.users[h] || 0) + 1;
+  }
+  function trackError(where, e) {
+    const msg = String(e?.message || e).slice(0, 200);
+    PENDING.errors.push({ t: Date.now(), where, msg }); if (PENDING.errors.length > 30) PENDING.errors.shift();
+  }
+  async function readStats() {
+    const r = await gh(`stats.enc?ref=${ST_BRANCH}&t=${Date.now()}`);
+    if (r.status === 404) return { sha: null, St: null };
+    if (!r.ok) throw new Error(`GitHub ${r.status} при чтении stats.enc`);
+    const j = await r.json();
+    let St = null; try { St = await decP(dec8.decode(fromB64(j.content))); } catch {}
+    return { sha: j.sha, St };
+  }
+  const blankStats = () => ({ since: Date.now(), n: 0, kinds: {}, users: {}, errors: [], nErr: 0 });
+  async function ensureStatsBranch() {
+    const h = { headers: { Authorization: 'Bearer ' + GH, Accept: 'application/vnd.github+json', 'User-Agent': 'sweaters-bracket-bot' } };
+    const r = await fetch(`https://api.github.com/repos/${REPO}/git/ref/heads/${ST_BRANCH}`, h);
+    if (r.ok) return;
+    const main = await (await fetch(`https://api.github.com/repos/${REPO}/git/ref/heads/${BRANCH}`, h)).json();
+    await fetch(`https://api.github.com/repos/${REPO}/git/refs`, { method: 'POST', headers: { ...h.headers, 'content-type': 'application/json' }, body: JSON.stringify({ ref: 'refs/heads/' + ST_BRANCH, sha: main.object.sha }) });
+  }
+  async function writeStats(St, sha) {
+    const body = { message: 'Статистика бота', content: toB64(enc8.encode(await encP(St))), branch: ST_BRANCH };
+    if (sha) body.sha = sha;
+    const r = await gh('stats.enc', { method: 'PUT', body: JSON.stringify(body) });
+    if (r.status === 404) { await ensureStatsBranch(); return writeStats(St, sha); }
+    return r.ok;
+  }
+  // Дописать накопленное в stats.enc (не чаще раза в 30 с, если не force).
+  async function flushStats(force = false) {
+    if (!PENDING.n && !PENDING.errors.length) return;
+    if (!force && Date.now() - PENDING.last < 30000) return;
+    PENDING.last = Date.now();
+    const take = { n: PENDING.n, kinds: { ...PENDING.kinds }, users: { ...PENDING.users }, errors: PENDING.errors.splice(0) };
+    PENDING.n = 0; PENDING.kinds = {}; PENDING.users = {};
+    try {
+      for (let i = 0; i < 4; i++) {
+        const { St: cur, sha } = await readStats();
+        const St = cur || blankStats();
+        St.n += take.n; St.nErr = (St.nErr || 0) + take.errors.length;
+        for (const [k, v] of Object.entries(take.kinds)) St.kinds[k] = (St.kinds[k] || 0) + v;
+        for (const [k, v] of Object.entries(take.users)) St.users[k] = (St.users[k] || 0) + v;
+        St.errors = [...St.errors, ...take.errors].slice(-30);
+        if (await writeStats(St, sha)) return;
+        await sleep(300 + Math.random() * 500);
+      }
+    } catch (e) { log('статистика', e.message); }
+  }
+  async function statsText() {
+    await flushStats(true);
+    const { St } = await readStats(); const S0 = St || blankStats();
+    const d = t => new Date(t).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const kinds = Object.entries(S0.kinds).sort((a, b) => b[1] - a[1]).map(([k, v]) => `• ${esc(k)}: ${v}`).join('\n') || '—';
+    const errs = S0.errors.slice(-5).reverse().map(e => `• ${d(e.t)} ${esc(e.where)}: ${esc(e.msg)}`).join('\n');
+    return `${B('📊 Статистика')} с ${d(S0.since)}\n\n${B('Бот')}\nЗапросов: ${S0.n}\nУникальных пользователей: ${Object.keys(S0.users).length}\n\n${B('По действиям')}\n${kinds}\n\n` +
+      `${B('Ошибки')}: ${S0.nErr || 0}` + (errs ? `\nПоследние:\n${errs}` : '') +
+      `\n\n${B('Сайт')}\n` + (env.METRIKA_ID && env.METRIKA_ID !== '-' ? `<a href="https://metrika.yandex.ru/dashboard?id=${esc(env.METRIKA_ID)}">Яндекс Метрика</a>: посетители и просмотры` : 'Счётчик посещений не подключён.');
   }
 
   // ---------- капитаны (зашифрованы) ----------
@@ -168,7 +247,7 @@ export function createBot(env) {
       const m = await tgRaw('sendPhoto', fd, false);
       if (m) return done(m);
     } catch (e) { why += ' · ' + e.message; }
-    log('снимок', why);
+    log('снимок', why); trackError('снимок', why);
     return { why: why.replace(/^ · /, '') };
   }
 
@@ -345,7 +424,7 @@ export function createBot(env) {
       [{ text: S.regOpen ? '🔒 Закрыть регистрацию' : '🔓 Открыть регистрацию', callback_data: 'reg' }],
       [{ text: `🎲 Жеребьёвка (${n} команд)`, callback_data: 'draw?' }],
       [{ text: '➖', callback_data: 'tb:-' }, { text: `Столов: ${S.tables.n}`, callback_data: 'noop' }, { text: '➕', callback_data: 'tb:+' }],
-      [{ text: started ? '👥 Команды' : '👥 Команды (удалить)', callback_data: 'teams' }],
+      [{ text: started ? '👥 Команды' : '👥 Команды (удалить)', callback_data: 'teams' }, { text: '📊 Статистика', callback_data: 'stats' }],
       ...(owner ? [[{ text: '🧹 Очистить всё', callback_data: 'wipe?' }]] : [])
     ]);
   }
@@ -503,12 +582,15 @@ export function createBot(env) {
     }
     if (d === 'reg') { const err = await commit(ctx, st => { st.regOpen = !st.regOpen; if (st.regOpen) st.drawn = false; }, 'Регистрация: переключение'); return send(chat, err || `Регистрация ${ctx.S.regOpen ? 'открыта' : 'закрыта'}.`, manageMenu(ctx.S, isOwner(u))); }
     if (d.startsWith('tb:')) { const err = await commit(ctx, st => { st.tables.n = Math.min(16, Math.max(1, st.tables.n + (d === 'tb:+' ? 1 : -1))); }, 'Количество столов'); return send(chat, err || `Столов: ${ctx.S.tables.n}.`, manageMenu(ctx.S, isOwner(u))); }
-    if (d === 'wipe?' && isOwner(u)) return send(chat, '🧹 Очистить турнир полностью?\nУдалятся все команды, результаты, столы и капитаны. Регистрация откроется заново. Название и число столов останутся.', inline([[{ text: '🧹 Да, очистить всё', callback_data: 'wipe!' }, { text: 'Нет', callback_data: 'noop' }]]));
+    if (d === 'stats') return send(chat, await statsText());
+    if (d === 'wipe?' && isOwner(u)) return send(chat, '🧹 Очистить турнир полностью?\nУдалятся все команды, результаты, столы, капитаны и статистика бота. Регистрация откроется заново. Название и число столов останутся.', inline([[{ text: '🧹 Да, очистить всё', callback_data: 'wipe!' }, { text: 'Нет', callback_data: 'noop' }]]));
     if (d === 'wipe!' && isOwner(u)) {
       const err = await commit(ctx, st => { const b = blank(); st.teams = b.teams; st.res = {}; st.renamed = {}; st.tables.on = {}; st.regOpen = true; st.drawn = false; }, 'Полная очистка турнира (бот)');
       if (err) return send(chat, err);
       ctx.P = await changePlayers(P => { for (const k of Object.keys(P)) delete P[k]; }, 'Капитаны: полная очистка');
       log('очистка', u.username);
+      PENDING.n = 0; PENDING.kinds = {}; PENDING.users = {}; PENDING.errors = [];
+      try { const { sha } = await readStats(); await writeStats(blankStats(), sha); } catch (e) { log('статистика', e.message); }
       return send(chat, '🧹 Готово: сетка пустая, регистрация открыта.', manageMenu(ctx.S, true));
     }
     if (d === 'draw?') {
@@ -570,24 +652,30 @@ export function createBot(env) {
     api,
     // Одно обновление от Telegram (вебхук).
     async handleUpdate(up) {
-      const { S, sha } = await loadBracket(), ctx = { S, sha, P: withTeams(S, (await loadPlayers()).P) };
+      await track(up).catch(() => {});
       try {
+        const { S, sha } = await loadBracket(), ctx = { S, sha, P: withTeams(S, (await loadPlayers()).P) };
         const from = up.message?.from || up.callback_query?.from;
         if (from && isAdmin(from) && (up.message?.chat.type || 'private') === 'private') await rememberAdmin(from);
         if (up.message) await onMessage(up.message, ctx);
         else if (up.callback_query) await onCallback(up.callback_query, ctx);
       } catch (e) {
         log('ошибка', e.stack || e.message);
+        trackError('бот', e);
         const c = up.message?.chat.id || up.callback_query?.message?.chat.id;
         if (c) await send(c, 'Что-то пошло не так, попробуйте ещё раз.');
       }
+      await flushStats();
     },
     // Раз в минуту: подхватить изменения с сайта, рассадить по столам, разослать новости.
     async sync() {
-      const { S } = await loadBracket();
-      const probe = clone(S); assign(probe);
-      if (serialize(probe) !== serialize(S)) await commit({}, () => {}, 'Очередь: рассадка по столам');
-      else await announce(S);
+      try {
+        const { S } = await loadBracket();
+        const probe = clone(S); assign(probe);
+        if (serialize(probe) !== serialize(S)) await commit({}, () => {}, 'Очередь: рассадка по столам');
+        else await announce(S);
+      } catch (e) { log('sync', e.message); trackError('рассылка', e); }
+      await flushStats();
     },
     // Подключить вебхук к адресу воркера.
     async setup(url) {

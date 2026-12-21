@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=19';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=20';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -361,6 +361,12 @@ $('fL').addEventListener('submit', async e => {
 
 cfgReady = fetch('config.json?t=' + Date.now(), { cache: 'no-store' }).then(r => (r.ok ? r.json() : {})).catch(() => ({})).then(async c => {
   CFG = c && typeof c === 'object' ? c : {};
+  // Счётчик посещений (Яндекс Метрика, работает в России): номер счётчика пишет деплой из переменной METRIKA_ID.
+  if (/^\d{5,12}$/.test(String(CFG.metrika || ''))) {
+    window.ym = window.ym || function () { (window.ym.a = window.ym.a || []).push(arguments); }; window.ym.l = +new Date();
+    const sc = document.createElement('script'); sc.async = true; sc.src = 'https://mc.yandex.ru/metrika/tag.js'; document.head.appendChild(sc);
+    window.ym(+CFG.metrika, 'init', { clickmap: false, trackLinks: true, accurateTrackBounce: true });
+  }
   if (typeof CFG.api === 'string' && CFG.api.startsWith('https://')) API_URL = CFG.api.replace(/\/$/, '') + '/api';
   // Сохранённый пароль: без бота сразу расшифровываем токен, иначе выходим.
   if (token && !API_URL) { ghToken = CFG.key ? await unseal(CFG.key, token) : null; if (!ghToken) { token = null; store.set(TK, null); render(); } }
