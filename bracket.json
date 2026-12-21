@@ -34,8 +34,8 @@
     "",
     ""
   ],
-  "regOpen": true,
-  "tables": {"n":2,"on":{}},
+  "regOpen": false,
+  "tables": {"n":2,"on":{"1":"0-0","2":"0-1"}},
   "renamed": {},
   "res": {}
 }
