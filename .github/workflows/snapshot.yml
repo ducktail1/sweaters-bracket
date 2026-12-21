@@ -15,21 +15,22 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Снимок сайта
         run: |
           cd .github/snapshot
           npm i --no-save --no-package-lock --silent playwright-core@1
           python3 -m http.server 8080 -d "$GITHUB_WORKSPACE" >/dev/null 2>&1 &
           sleep 1
-          node shot.mjs http://localhost:8080/ /tmp/bracket.jpg
-      - name: Записать в ветку snapshot (одна картинка, без истории)
+          node shot.mjs http://localhost:8080/ /tmp/out
+      - name: Записать в ветку snapshot (только последние снимки, без истории)
         run: |
           br=$(git rev-parse HEAD:bracket.json)
-          mkdir /tmp/snap && cd /tmp/snap
+          cd /tmp/out
+          jq -c --arg b "$br" --arg at "$(date -u +%FT%TZ)" '. + {bracket: $b, at: $at}' index.json > snapshot.json && rm index.json
           git init -q -b snapshot
-          cp /tmp/bracket.jpg .
-          jpg=$(git hash-object bracket.jpg)
-          printf '{"bracket":"%s","jpg":"%s","at":"%s"}\n' "$br" "$jpg" "$(date -u +%FT%TZ)" > snapshot.json
           git add .
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Снимок сетки"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" snapshot
