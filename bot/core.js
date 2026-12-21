@@ -163,28 +163,69 @@ export function createBot(env) {
     if (!(await writeFile('bot-state.json', txt, f.sha, 'Бот: разослал новости'))) return;
     const prev = f.text ? clean(JSON.parse(f.text)) : blank();
     P = withTeams(next, P || (await loadPlayers()).P);
-    const captainOf = name => Object.keys(P).find(k => P[k].team === name);
+    const membersOf = name => Object.keys(P).filter(k => P[k].team === name); // капитан и игроки
     if (CHAT_ID) for (const m of news(f.text ? prev : null, next)) await send(CHAT_ID, m + `\n\n<a href="${esc(PAGE_URL)}">Сетка онлайн</a>`);
     const Mp = compute(prev), Mn = compute(next);
     for (const [t, id] of Object.entries(next.tables.on)) {
       if (prev.tables.on[t] === id) continue;
       const m = Mn[id];
-      for (const [me, opp] of [[m.A, m.B], [m.B, m.A]]) { const c = captainOf(me); if (c) await send(c, `🍺 Ваш матч! ${B('Стол ' + t)}\n${roundName(id)}: ${B(me)} против ${B(opp)}`, inline([[{ text: 'Открыть сетку', url: pageFor(me) }]])); }
+      for (const [me, opp] of [[m.A, m.B], [m.B, m.A]]) for (const c of membersOf(me)) await send(c, `🍺 Ваш матч! ${B('Стол ' + t)}\n${roundName(id)}: ${B(me)} против ${B(opp)}`, inline([[{ text: 'Открыть сетку', url: pageFor(me) }]]));
     }
     for (const id of ORDER) {
       const a = Mp[id], b = Mn[id];
       if (!b.ready || b.wi == null || (a.wi === b.wi && a.A === b.A && a.B === b.B)) continue;
       for (const me of [b.A, b.B]) {
-        const c = captainOf(me); if (!c) continue;
-        await send(c, (me === b.win ? '✅ Победа! ' : 'Поражение. ') + where(me, next));
+        for (const c of membersOf(me)) await send(c, (me === b.win ? '✅ Победа! ' : 'Поражение. ') + where(me, next));
       }
     }
+  }
+
+  // ---------- игроки команды ----------
+  // В players.enc у капитана роли нет, у игрока role: 'm'. Игрок получает те же оповещения и свой снимок сетки.
+  // Приглашение — ссылка t.me/<бот>?start=j<код>; код считается из токена бота и названия, поэтому нигде не хранится.
+  const MAX_PLAYERS = 4; // капитан + 3 игрока
+  const isCap = (P, uid) => !!P[uid] && P[uid].role !== 'm';
+  const inviteCode = async team => hex(await sha256('join:' + TOKEN + ':' + team)).slice(0, 16);
+  let botName = env.BOT_USERNAME || '';
+  async function inviteLink(team) {
+    if (!botName) botName = (await tg('getMe', {}))?.username || '';
+    return `https://t.me/${botName}?start=j${await inviteCode(team)}`;
+  }
+  const nick = p => (p.user ? '@' + p.user : 'без ника');
+  function rosterText(P, team) {
+    const ids = Object.keys(P).filter(k => P[k].team === team);
+    const cap = ids.find(k => P[k].role !== 'm'), pl = ids.filter(k => k !== cap);
+    return `Состав: ${cap ? esc(nick(P[cap])) + ' (капитан)' : 'капитан не в боте'}` + (pl.length ? ', ' + pl.map(k => esc(nick(P[k]))).join(', ') : '');
+  }
+  async function joinTeam(u, chat, code, ctx) {
+    const uid = String(u.id), { S } = ctx;
+    if (ctx.P[uid]?.team) return send(chat, `Вы уже в команде ${B(ctx.P[uid].team)}. С одного аккаунта можно только одну.`, keyboard(u));
+    let team = null;
+    for (const t of S.teams) if (t && (await inviteCode(t)) === code) { team = t; break; }
+    if (!team) return send(chat, 'Приглашение устарело: команды с таким названием больше нет. Попросите капитана прислать новую ссылку.', keyboard(u));
+    if (Object.values(ctx.P).filter(p => p.team === team).length >= MAX_PLAYERS) return send(chat, `В команде ${B(team)} уже ${MAX_PLAYERS} игрока.`, keyboard(u));
+    ctx.P = await changePlayers(P => { P[uid] = { team, user: u.username || '', role: 'm' }; }, 'Игрок: вступил в команду');
+    for (const k of Object.keys(ctx.P)) if (k !== uid && ctx.P[k].team === team) await send(k, `👋 ${esc(nick(ctx.P[uid]))} присоединился к команде ${B(team)}.`);
+    log('игрок', team);
+    return send(chat, `✅ Вы в команде ${B(team)}! Я буду присылать оповещения о ваших матчах.\n${rosterText(ctx.P, team)}`, keyboard(u));
+  }
+  async function myTeam(chat, uid, ctx) {
+    const { S, P } = ctx, team = P[uid]?.team;
+    if (!team) return send(chat, S.regOpen ? 'Вы ещё не в команде. Нажмите 📝 Регистрация или попросите капитана прислать приглашение.' : 'У вас нет команды в этом турнире.');
+    const rows = [];
+    if (isCap(P, uid)) {
+      rows.push([{ text: '➕ Добавить игрока', callback_data: 'invite' }]);
+      for (const k of Object.keys(P)) if (P[k].team === team && P[k].role === 'm') rows.push([{ text: '❌ Убрать ' + nick(P[k]), callback_data: 'kick?' + k }]);
+      if (S.regOpen && !Object.keys(S.res).length) rows.push([{ text: '✏️ Переименовать', callback_data: 'rename' }, { text: '❌ Отменить регистрацию', callback_data: 'unreg?' }]);
+    } else rows.push([{ text: '🚪 Выйти из команды', callback_data: 'leave?' }]);
+    return send(chat, `${B(team)}\n${where(team, S)}\n\n${rosterText(P, team)}`, inline(rows));
   }
 
   // ---------- тексты ----------
   function where(name, st) {
     const M = compute(st);
     if (!st.teams.includes(name)) return 'Команды нет в сетке.';
+    if (!st.drawn) return 'Ждём окончания регистрации и жеребьёвки.';
     if (M['4-0'].win === name) return '🏆 Победитель турнира!';
     for (const id of ORDER) {
       const m = M[id];
@@ -197,7 +238,6 @@ export function createBot(env) {
     if (M['3rd'].win === name) return '🥉 Третье место!';
     const lost = ORDER.find(id => M[id].lose === name && id !== '3-0' && id !== '3-1');
     if (lost) return `Выбыли: ${roundName(lost)}, победила команда ${B(M[lost].win)}.`;
-    if (!st.drawn) return 'Ждём окончания регистрации и жеребьёвки.';
     return 'Ждёте соперника из предыдущего матча.';
   }
   function queueText(S, team) {
@@ -263,9 +303,11 @@ export function createBot(env) {
 
     if (asked.startsWith(ASK_REG) || asked.startsWith(ASK_RENAME)) return onTeamName(u, chat, text, asked.startsWith(ASK_RENAME), ctx);
 
-    if (text === '/start' || text === '/menu') {
+    const join = text.match(/^\/start j([0-9a-f]{16})$/);
+    if (join) return joinTeam(u, chat, join[1], ctx);
+    if (text === '/start' || text === '/menu' || text.startsWith('/start ')) {
       return send(chat, `Привет! Это бот турнира ${B(S.title)} · The Sweaters.\n\n` +
-        `📝 Регистрация: одна команда на один аккаунт.\n🏆 Сетка: открыть сайт с турнирной сеткой.\n⏳ Очередь: кто сейчас на столах и кто следующий.\n👥 Моя команда: где ваша команда сейчас.` +
+        `📝 Регистрация: одна команда на один аккаунт.\n🏆 Сетка: открыть сайт с турнирной сеткой.\n⏳ Очередь: кто сейчас на столах и кто следующий.\n👥 Моя команда: где ваша команда сейчас, состав, приглашение игроков.` +
         (admin ? `\n\nВы админ: ✏️ Результат, 📋 Таблица, ⚙️ Управление.` : ''), keyboard(u));
     }
     if (text === '🏆 Сетка' || text === '/bracket') {
@@ -279,10 +321,10 @@ export function createBot(env) {
     }
     if (text === '⏳ Очередь' || text === '/queue') return send(chat, queueText(S, team));
     if (text === '👥 Моя команда' || text === '/team') {
-      if (!team) return send(chat, S.regOpen ? 'Вы ещё не зарегистрировали команду. Нажмите 📝 Регистрация.' : 'У вас нет команды в этом турнире.');
-      return send(chat, `${B(team)}\n${where(team, S)}`, S.regOpen && !Object.keys(S.res).length ? inline([[{ text: '✏️ Переименовать', callback_data: 'rename' }, { text: '❌ Отменить регистрацию', callback_data: 'unreg?' }]]) : {});
+      return myTeam(chat, uid, ctx);
     }
     if (text === '📝 Регистрация' || text === '/register') {
+      if (team && !isCap(P, uid)) return send(chat, `Вы игрок команды ${B(team)}. С одного аккаунта можно только одну команду.`);
       if (team) return send(chat, `Вы уже зарегистрировали команду ${B(team)}. С одного аккаунта можно только одну.`, S.regOpen ? inline([[{ text: '✏️ Переименовать', callback_data: 'rename' }, { text: '❌ Отменить', callback_data: 'unreg?' }]]) : {});
       if (!S.regOpen) return send(chat, 'Регистрация закрыта.');
       if (S.teams.filter(Boolean).length >= 32) return send(chat, 'Свободных мест нет 😔');
@@ -301,6 +343,7 @@ export function createBot(env) {
     const old = ctx.P[uid]?.team || null;
     if (!rename && old) return send(chat, `Вы уже зарегистрировали команду ${B(old)}.`);
     if (rename && !old) return send(chat, 'Сначала зарегистрируйте команду.');
+    if (old && !isCap(ctx.P, uid)) return send(chat, 'Переименовать команду может только капитан.');
     const err = await commit(ctx, st => {
       if (!st.regOpen || Object.keys(st.res).length) return 'Регистрация уже закрыта.';
       if (st.teams.some(t => t && t.toLowerCase() === name.toLowerCase() && t !== old)) return 'Такое название уже занято. Придумайте другое.';
@@ -310,7 +353,7 @@ export function createBot(env) {
       st.teams[i] = name;
     }, old ? `Переименование: ${old} → ${name}` : `Регистрация: ${name}`);
     if (err) return send(chat, err);
-    ctx.P = await changePlayers(P => { P[uid] = { team: name, user: u.username || '' }; }, old ? 'Капитан: переименование' : 'Капитан: регистрация');
+    ctx.P = await changePlayers(P => { for (const k of Object.keys(P)) if (old && P[k].team === old) P[k].team = name; P[uid] = { team: name, user: u.username || '' }; }, old ? 'Капитан: переименование' : 'Капитан: регистрация');
     log(old ? 'переименование' : 'регистрация', name);
     return send(chat, old ? `Готово, теперь вы ${B(name)}.` : `✅ Команда ${B(name)} зарегистрирована!\nКогда будет жеребьёвка и ваш матч, я напишу.`, keyboard(u));
   }
@@ -334,13 +377,31 @@ export function createBot(env) {
     await tg('answerCallbackQuery', { callback_query_id: q.id });
     if (!chat || d === 'noop') return;
     const { S } = ctx, team = ctx.P[uid]?.team;
+    if (team && !isCap(ctx.P, uid) && (d === 'rename' || d.startsWith('unreg'))) return send(chat, 'Это может сделать только капитан.');
     if (d === 'rename') return S.regOpen ? ask(chat, `${ASK_RENAME} Напишите в ответ на это сообщение.`, 'Название команды') : send(chat, 'Регистрация закрыта.');
+    if (d === 'invite' && team && isCap(ctx.P, uid)) return send(chat, `Перешлите эту ссылку игроку своей команды. Открыв её, он попадёт в ${B(team)} и будет получать те же оповещения (до ${MAX_PLAYERS} человек в команде):\n${await inviteLink(team)}`, { link_preview_options: { is_disabled: true } });
+    if (d === 'leave?' && team && !isCap(ctx.P, uid)) return send(chat, `Выйти из команды ${B(team)}?`, inline([[{ text: 'Да, выйти', callback_data: 'leave!' }, { text: 'Нет', callback_data: 'noop' }]]));
+    if (d === 'leave!' && team && !isCap(ctx.P, uid)) {
+      const me = nick(ctx.P[uid]);
+      ctx.P = await changePlayers(P => { delete P[uid]; }, 'Игрок: вышел из команды');
+      for (const k of Object.keys(ctx.P)) if (ctx.P[k].team === team) await send(k, `${esc(me)} вышел из команды ${B(team)}.`);
+      return send(chat, `Вы вышли из команды ${B(team)}.`);
+    }
+    if (d.startsWith('kick?') && team && isCap(ctx.P, uid)) {
+      const k = d.slice(5), p = ctx.P[k];
+      if (!p || p.team !== team || p.role !== 'm') return send(chat, 'Этого игрока уже нет в команде.');
+      ctx.P = await changePlayers(P => { if (P[k]?.team === team && P[k].role === 'm') delete P[k]; }, 'Игрок: убран капитаном');
+      await send(k, `Капитан убрал вас из команды ${B(team)}.`);
+      return send(chat, `${esc(nick(p))} больше не в команде.`);
+    }
     if (d === 'unreg?') return team && send(chat, `Точно отменить регистрацию ${B(team)}?`, inline([[{ text: 'Да, отменить', callback_data: 'unreg!' }, { text: 'Нет', callback_data: 'noop' }]]));
     if (d === 'unreg!') {
       if (!team) return;
       const err = await commit(ctx, st => { if (Object.keys(st.res).length) return 'Турнир уже начался.'; const i = st.teams.indexOf(team); if (i >= 0) st.teams[i] = ''; }, `Отмена регистрации: ${team}`);
       if (err) return send(chat, err);
-      ctx.P = await changePlayers(P => { delete P[uid]; }, 'Капитан: отмена');
+      const others = Object.keys(ctx.P).filter(k => k !== uid && ctx.P[k].team === team);
+      ctx.P = await changePlayers(P => { for (const k of Object.keys(P)) if (P[k].team === team) delete P[k]; }, 'Капитан: отмена');
+      for (const k of others) await send(k, `Капитан отменил регистрацию команды ${B(team)}.`);
       return send(chat, `Регистрация ${B(team)} отменена.`);
     }
     if (!admin) return;
@@ -392,7 +453,7 @@ export function createBot(env) {
     if (d === 'teams') {
       const started = Object.keys(S.res).length > 0;
       const list = S.teams.map((t, i) => [t, i]).filter(([t]) => t);
-      const capOf = t => { const c = Object.keys(ctx.P).find(k => ctx.P[k].team === t); return c && ctx.P[c].user ? ' · @' + ctx.P[c].user : ''; };
+      const capOf = t => { const ms = Object.keys(ctx.P).filter(k => ctx.P[k].team === t), c = ms.find(k => ctx.P[k].role !== 'm'); return (c && ctx.P[c].user ? ' · @' + ctx.P[c].user : '') + (ms.length > 1 ? ` +${ms.length - (c ? 1 : 0)}` : ''); };
       const txt = `${B('Команды')} (${list.length})\n` + (list.map(([t], k) => `${k + 1}. ${esc(t)}${esc(capOf(t))}`).join('\n') || 'пока никого');
       return send(chat, txt, started || !list.length ? {} : inline(list.map(([t, i]) => [{ text: '❌ ' + t, callback_data: 'rm?' + i }])));
     }
@@ -405,8 +466,8 @@ export function createBot(env) {
       if (!full || hex(await sha256(full)).slice(0, 12) !== h) return send(chat, 'Список изменился, откройте его заново.');
       const e2 = await commit(ctx, st => { if (st.teams[+i] !== full) return 'Список изменился, откройте его заново.'; st.teams[+i] = ''; }, `Админ удалил команду ${full}`);
       if (e2) return send(chat, e2);
-      const c = Object.keys(ctx.P).find(k => ctx.P[k].team === full);
-      if (c) { ctx.P = await changePlayers(P => { delete P[c]; }, 'Капитан: удалён админом'); await send(c, `Ваша команда ${B(full)} удалена из турнира организатором.`); }
+      const ms = Object.keys(ctx.P).filter(k => ctx.P[k].team === full);
+      if (ms.length) { ctx.P = await changePlayers(P => { for (const k of ms) delete P[k]; }, 'Команда удалена админом'); for (const k of ms) await send(k, `Ваша команда ${B(full)} удалена из турнира организатором.`); }
       return send(chat, `Команда ${B(full)} удалена.`);
     }
   }
