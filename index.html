@@ -93,8 +93,14 @@ textarea{min-height:320px;resize:vertical;line-height:1.45}
 .m.nxt{border:2px dashed #ffc42e99}
 .tq{position:absolute;right:0;top:0;bottom:0;width:34px;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:#3a3220;color:var(--play);font-size:15px;font-weight:700}
 .tq i{font-style:normal;font-size:12px}
-.tb{position:absolute;right:0;top:0;background:var(--play);color:#111;font-size:11px;font-weight:700;padding:1px 6px;border-radius:0 0 0 5px;z-index:3}
-.m.live .t:first-child .n{margin-right:40px} /* длинное название не уходит под бейдж стола */
+/* Номер стола у играющего матча: жёлтая колонка справа, как колонка ⏳ у очереди */
+.tb{position:absolute;right:0;top:0;bottom:0;width:34px;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:#111;font-size:16px;font-weight:800}
+.tb small{font-size:8.5px;font-weight:700;letter-spacing:.3px;text-transform:uppercase}
+/* Колонка ложится поверх правой части рамки (с тем же скруглением), чтобы в углах не было тёмного шва */
+.m.live{overflow:visible}.m.live .tb{top:-2px;bottom:-2px;right:-2px;width:36px;padding-right:2px;background:var(--play);border-radius:0 6px 6px 0}
+.m.live .t:first-child{border-top-left-radius:4px}.m.live .t:last-child{border-bottom-left-radius:4px}
+.m.live .t+.t{border-image:linear-gradient(to left,transparent 34px,var(--line) 34px) 1}
+body[data-hl=b] .m.live.live .t.me::after{right:34px;border-radius:4px 0 0 4px}
 .q.free{border-color:var(--line);color:var(--mut);font-weight:400}
 button.q.tset{min-height:0;font:600 14px var(--bf);border:2px dashed var(--acc);color:var(--ink);background:transparent;cursor:pointer}
 .tps{display:flex;flex-wrap:wrap;gap:6px}.tp{background:var(--card);border:2px solid var(--acc);border-radius:6px;padding:4px 10px;font-weight:600;font-size:14px}
@@ -102,7 +108,6 @@ button.q.tset{min-height:0;font:600 14px var(--bf);border:2px dashed var(--acc);
 #my.set{border-color:var(--me);background:var(--me);color:#04130a}
 #my option{color:#111;background:#fff}
 body{--me:#2fd46b;--play:#ffc42e}
-.tb i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#111;margin-right:5px;vertical-align:1px}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
 @keyframes glow{0%,100%{box-shadow:0 0 0 2px var(--play),0 0 0 0 #ffc42e00}50%{box-shadow:0 0 0 2px var(--play),0 0 16px 4px #ffc42e88}}
 /* Вариант A: заливка */
@@ -269,6 +274,6 @@ body[data-hl=c] .tb i{animation:pulse 1.2s infinite}
 </dialog>
 
 <!-- v= меняем при каждой правке JS, чтобы Safari не держал старую версию из кэша -->
-<script type="module" src="app.js?v=18"></script>
+<script type="module" src="app.js?v=19"></script>
 </body>
 </html>

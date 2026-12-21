@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=18';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=19';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -33,7 +33,7 @@ function box(m, label) {
     : team(m.A, m.A ? st(0) : 'e', lv) + team(m.B, m.B ? st(1) : 'e', lv);
   const al = esc(`${label}: ${m.A || 'ожидается'} против ${m.B || 'ожидается'}` + (tb ? `, стол ${tb}` : ''));
   const qi = !lv && S.drawn && m.ready && m.wi == null ? QN.indexOf(m.id) : -1, nx = qi >= 0;
-  const tag = lv ? `<div class="tb"><i></i>Стол ${tb}</div>` : nx ? `<div class="tq" title="В очереди"><i>⏳</i>${qi + 1}</div>` : '';
+  const tag = lv ? `<div class="tb" title="Стол ${tb}"><small>стол</small>${tb}</div>` : nx ? `<div class="tq" title="В очереди"><i>⏳</i>${qi + 1}</div>` : '';
   const mine = my && (m.A === my || m.B === my) ? ' mine' : '';
   return token && m.ready
     ? `<button class="m${m.wi != null ? ' done' : ''}${lv ? ' live' : ''}${nx ? ' nxt' : ''}${mine}" data-id="${m.id}" aria-label="${al}">${tag}${inner}</button>`
