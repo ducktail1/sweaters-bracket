@@ -15,7 +15,8 @@ export function news(prev, cur) {
   };
 
   // 1. Жеребьёвка: состав пар 1/16 изменился
-  const teamsChanged = !cur.regOpen && (!prev || prev.regOpen || cur.teams.some((t, i) => t !== prev.teams[i]));
+  // Объявляем только саму жеребьёвку: закрытие регистрации без неё молчит.
+  const teamsChanged = cur.drawn && (!prev || !prev.drawn || cur.teams.some((t, i) => t !== prev.teams[i]));
   if (teamsChanged && cur.teams.some(t => t.trim() && !/^Команда \d+$/.test(t))) {
     msgs.push(`🎲 ${b(cur.title)}: жеребьёвка готова\n\n${b('Пары 1/16 финала')}\n${pairs(0)}`);
   }
@@ -25,7 +26,7 @@ export function news(prev, cur) {
   for (let r = 0; r < ROUNDS.length; r++) for (let i = 0; i < (16 >> r); i++) order.push(r + '-' + i);
   order.splice(order.indexOf('4-0'), 0, '3rd');
 
-  if (!teamsChanged && !cur.regOpen) {
+  if (!teamsChanged && cur.drawn) {
     for (const id of order) {
       const c = C[id], p = P?.[id];
       if (!c.ready || c.wi == null) continue;

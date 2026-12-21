@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=15';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=16';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -32,7 +32,7 @@ function box(m, label) {
   const inner = m.bye ? team(m.A || m.B, 'w', false, true) + team(null, 'e')
     : team(m.A, m.A ? st(0) : 'e', lv) + team(m.B, m.B ? st(1) : 'e', lv);
   const al = esc(`${label}: ${m.A || 'ожидается'} против ${m.B || 'ожидается'}` + (tb ? `, стол ${tb}` : ''));
-  const qi = !lv && !S.regOpen && m.ready && m.wi == null ? QN.indexOf(m.id) : -1, nx = qi >= 0;
+  const qi = !lv && S.drawn && m.ready && m.wi == null ? QN.indexOf(m.id) : -1, nx = qi >= 0;
   const tag = lv ? `<div class="tb"><i></i>Стол ${tb}</div>` : nx ? `<div class="tq" title="В очереди"><i>⏳</i>${qi + 1}</div>` : '';
   const mine = my && (m.A === my || m.B === my) ? ' mine' : '';
   return token && m.ready
@@ -43,7 +43,8 @@ let QN = [];
 const LC = 'sweaters-bracket-live-closed'; // свёрнут ли блок столов и очереди
 
 function render() {
-  M = compute(S); QN = queue(S, M).slice(0, S.tables.n); // метим только ближайшие: по одному на каждый стол
+  // До жеребьёвки зрители видят пустую сетку: кто и сколько зарегистрировалось, знает только организатор.
+  M = compute(S.drawn || token ? S : { ...S, teams: Array(32).fill(''), res: {} }); QN = queue(S, M).slice(0, S.tables.n); // метим только ближайшие: по одному на каждый стол
   $('ttl').textContent = S.title || 'Турнирная сетка';
   document.title = (S.title || 'Турнирная сетка') + ' · The Sweaters';
   let h = '';
@@ -63,8 +64,8 @@ function render() {
   </div></div>`;
   $('rounds').innerHTML = h;
   // Все столы по номерам: кто играет или «свободен». Пока идёт регистрация — только организатору.
-  const nx = S.regOpen ? [] : QN; // следующих столько же, сколько столов
-  const showT = !S.regOpen || !!token;
+  const nx = S.drawn ? QN : []; // следующих столько же, сколько столов
+  const showT = S.drawn || !!token;
   const tbl = [];
   for (let t = 1; t <= S.tables.n; t++) {
     const id = S.tables.on[t];
@@ -95,7 +96,7 @@ function status(msg, kind) {
   for (let r = 0; r < ROUNDS.length && cur == null; r++) for (let i = 0; i < (16 >> r); i++) { const m = M[r + '-' + i]; if (m.ready && m.wi == null) { cur = r; break; } }
   const f = M['4-0'];
   $('dot').className = 'sync' + (kind === 'busy' ? ' busy' : kind === 'off' || !loaded ? ' off' : '');
-  $('stText').innerHTML = msg ? esc(msg) : S.regOpen ? `Идёт регистрация: <b>${S.teams.filter(Boolean).length} из 32</b> команд. Пары появятся после жеребьёвки.` : f?.win ? '<b>Турнир завершён.</b>' : cur != null ? `Сейчас идёт: <b>${ROUNDS[cur]}</b>` : '';
+  $('stText').innerHTML = msg ? esc(msg) : !S.drawn ? (S.regOpen ? 'Идёт регистрация.' : 'Регистрация закрыта.') + (token ? ` Команд: <b>${S.teams.filter(Boolean).length} из 32</b>.` : '') + ' Пары появятся после жеребьёвки.' : f?.win ? '<b>Турнир завершён.</b>' : cur != null ? `Сейчас идёт: <b>${ROUNDS[cur]}</b>` : '';
 }
 
 // ---------- чтение ----------
