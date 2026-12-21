@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=23';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=24';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -376,47 +376,60 @@ pull();
 setInterval(pull, 20000);
 
 // Масштаб только сетки: ползунок, кнопки, щипок пальцами и Ctrl/трекпад-колесо.
-// Во время жеста сетка масштабируется через transform (плавно, страница стоит на месте),
-// а по окончании масштаб фиксируется через CSS zoom, и прокрутка подгоняется так, чтобы картинка не сдвинулась.
+// Масштаб делается через transform: scale — всё, включая шрифт, уменьшается строго пропорционально.
+// Обёртка #zw получает размер уменьшенной сетки, чтобы прокрутка .board знала настоящие размеры.
+// Во время жеста масштабируется обёртка (плавно, страница стоит на месте), в конце масштаб фиксируется,
+// а прокрутка сетки подгоняется так, чтобы картинка не сдвинулась.
 {
-  const board = document.querySelector('.board'), rounds = $('rounds'), R = $('zR');
-  const MIN = 25, MAX = 100;
+  const board = document.querySelector('.board'), zw = $('zw'), rounds = $('rounds'), R = $('zR');
+  const MIN = 25, MAX = 100, BASE = 1180; // BASE — минимальная ширина сетки (min-width в .rounds)
   const clamp = v => Math.min(MAX, Math.max(MIN, v));
   let z = clamp(+store.get('zoom') || 100), live = null; // live: {v, cx, cy, fx, fy} — жест в процессе
   const show = v => { R.value = Math.round(v); $('zV').textContent = Math.round(v) + '%'; };
   const center = () => { const b = board.getBoundingClientRect(); return [b.left + b.width / 2, (Math.max(b.top, 0) + Math.min(b.bottom, innerHeight)) / 2]; };
+  const apply = () => {
+    if (z >= 100) { zw.className = ''; zw.style.width = zw.style.height = rounds.style.width = rounds.style.transform = ''; return; }
+    // Сначала высота обёртки, потом всё остальное: иначе на миг страница становится короче и браузер сбрасывает прокрутку.
+    const k = z / 100, w = Math.max(BASE, board.clientWidth / k);
+    zw.style.height = rounds.offsetHeight * k + 'px';
+    zw.style.width = w * k + 'px';
+    rounds.style.width = w + 'px';
+    rounds.style.transform = `scale(${k})`;
+    zw.className = 'z';
+  };
+  new ResizeObserver(() => { if (z < 100) apply(); }).observe(rounds); // сетка перерисовалась — пересчитать обёртку
+  addEventListener('resize', apply);
   // Предпросмотр: точка под (cx, cy) остаётся на месте.
   const preview = (v, cx, cy) => {
     v = clamp(v);
     if (!live) {
       if (cx == null) [cx, cy] = center();
-      const r = rounds.getBoundingClientRect();
+      const r = zw.getBoundingClientRect();
       live = { cx, cy, fx: (cx - r.left) / r.width, fy: (cy - r.top) / r.height };
-      rounds.style.transformOrigin = `${live.fx * 100}% ${live.fy * 100}%`;
-      rounds.style.willChange = 'transform';
+      zw.style.transformOrigin = `${live.fx * 100}% ${live.fy * 100}%`;
+      zw.style.willChange = 'transform';
     }
     live.v = v;
-    rounds.style.transform = `scale(${v / z})`;
+    zw.style.transform = `scale(${v / z})`;
     show(v);
   };
-  // Фиксация: переводим transform в zoom и подгоняем прокрутку.
   const commit = () => {
     if (!live) return;
     const { v, cx, cy, fx, fy } = live; live = null;
-    rounds.style.transform = rounds.style.transformOrigin = rounds.style.willChange = '';
+    zw.style.transform = zw.style.transformOrigin = zw.style.willChange = '';
     z = Math.round(v * 10) / 10;
-    rounds.style.zoom = z / 100; show(z); store.set('zoom', Math.round(z) === 100 ? null : String(z));
-    const r = rounds.getBoundingClientRect();
+    apply(); show(z); store.set('zoom', Math.round(z) === 100 ? null : String(z));
+    const r = zw.getBoundingClientRect();
     board.scrollLeft += r.left + fx * r.width - cx;
     board.scrollTop += r.top + fy * r.height - cy; // прокручивается только сетка, страница стоит
   };
   const set = (v, cx, cy) => { preview(v, cx, cy); commit(); };
-  rounds.style.zoom = z / 100; show(z);
+  apply(); show(z);
   R.addEventListener('input', () => preview(+R.value));
   R.addEventListener('change', commit);
   $('zOut').onclick = () => set(z - 10);
   $('zIn').onclick = () => set(z + 10);
-  $('zFit').onclick = () => { const w = rounds.getBoundingClientRect().width / (z / 100); set(Math.floor(board.clientWidth / w * 100)); board.scrollLeft = board.scrollTop = 0; };
+  $('zFit').onclick = () => { set(Math.floor(board.clientWidth / BASE * 100)); board.scrollLeft = board.scrollTop = 0; };
   let pinch = null;
   const mid = t => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
   const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
