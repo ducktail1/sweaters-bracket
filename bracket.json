@@ -37,7 +37,6 @@
   "regOpen": true,
   "tables": {"n":2,"on":{}},
   "res": {
-    "0-0": {"a":null,"b":null,"w":0},
     "0-1": {"a":null,"b":null,"w":0},
     "0-2": {"a":null,"b":null,"w":1},
     "0-3": {"a":null,"b":null,"w":1},
