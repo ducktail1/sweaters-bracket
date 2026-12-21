@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=11';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=13';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -19,6 +19,9 @@ let S = blank(), M = {}, token = store.get(TK) /* пароль организа�
 // ---------- отрисовка ----------
 const MY = 'sweaters-bracket-my-team';
 let my = store.get(MY) || '';
+// Ссылка из бота: ?team=Название — сразу подсвечиваем команду капитана и запоминаем её.
+{ const t = new URLSearchParams(location.search).get('team');
+  if (t) { my = t.trim().slice(0, 60); store.set(MY, my); history.replaceState(null, '', location.pathname); } }
 function team(name, cls, live, bye) {
   const hl = (q && name && name.toLowerCase().includes(q) ? ' hl' : '') + (my && name === my ? ' me' : '') + (live && name ? ' play' : '');
   return `<div class="t ${cls}${hl}"><span class="n">${name ? esc(name) : '—'}</span><span class="s">${cls === 'w' && !bye ? '✓' : ''}</span></div>`;
@@ -157,12 +160,26 @@ async function call(op, password = token) {
   if (!API_URL) throw new Error('Бот ещё не подключён');
   let r;
   try { r = await fetch(API_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password, op }) }); }
-  catch { throw new Error('Нет связи с ботом'); }
+  catch { const e = new Error('Нет связи с ботом'); e.net = true; throw e; }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Ошибка ' + r.status);
   return j;
 }
-const send = op => (API_URL ? call(op) : ghCommit(op));
+// Если воркер недоступен (например, *.workers.dev не открывается у оператора), пишем в GitHub напрямую
+// зашифрованным ключом из config.json: бот раз в минуту подхватит изменения и разошлёт новости.
+let apiDown = false;
+async function viaKey(pw = token) {
+  if (!ghToken) ghToken = CFG.key ? await unseal(CFG.key, pw) : null;
+  if (!ghToken) throw new Error('Неверный пароль');
+}
+async function send(op) {
+  if (API_URL && !apiDown) {
+    try { return await call(op); }
+    catch (e) { if (!e.net || !CFG.key) throw e; apiDown = true; }
+  }
+  await viaKey();
+  return ghCommit(op);
+}
 
 async function commit(op) {
   busy = true; status('Сохраняю…', 'busy');
@@ -272,7 +289,7 @@ function loginMode(on) {
   setup = on;
   $('setupBox').hidden = !on; $('pwLabel').textContent = on ? 'Придумайте пароль организатора' : 'Пароль организатора';
   $('tok').autocomplete = on ? 'new-password' : 'current-password';
-  $('lNew').hidden = on || !!API_URL;
+  $('lNew').hidden = on;
   $('lErr').textContent = '';
 }
 $('login').onclick = async () => {
@@ -290,7 +307,10 @@ $('fL').addEventListener('submit', async e => {
   $('lErr').textContent = 'Проверяю…';
   try {
     await cfgReady;
-    if (API_URL) await call({ type: 'login' }, pw);
+    if (API_URL && !apiDown && !setup) {
+      try { await call({ type: 'login' }, pw); }
+      catch (e) { if (!e.net || !CFG.key) throw e; apiDown = true; ghToken = null; await viaKey(pw); }
+    }
     else if (!setup) { ghToken = await unseal(CFG.key, pw); if (!ghToken) throw new Error('Неверный пароль'); }
     else {
       // Первая настройка или новый токен: проверяем токен, шифруем паролем и кладём в config.json.
