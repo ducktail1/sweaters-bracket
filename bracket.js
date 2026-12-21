@@ -30,10 +30,22 @@ export function clean(x) {
   return o;
 }
 
+// Есть ли в ветке матча (раунд r, номер i) хоть одна команда из первого круга.
+function alive(S, r, i) {
+  const w = 2 << r;
+  for (let k = i * w; k < i * w + w; k++) if (S.teams[k]?.trim()) return true;
+  return false;
+}
+
 function mk(S, id, A, B, first) {
   const r = S.res[id] || {};
   const m = { id, A, B, a: r.a ?? null, b: r.b ?? null, win: null, lose: null, wi: null, bye: false, ready: !!(A && B) };
-  if (first && (A || B) && !(A && B)) { m.bye = true; m.wi = A ? 0 : 1; }
+  const [rr, ii] = id === '3rd' ? [] : id.split('-').map(Number);
+  // Пустая ветка соперника: команда проходит дальше без игры (и в первом круге, и позже).
+  const deadA = first ? !A : id !== '3rd' && !alive(S, rr - 1, 2 * ii);
+  const deadB = first ? !B : id !== '3rd' && !alive(S, rr - 1, 2 * ii + 1);
+  if (A && !B && deadB) { m.bye = true; m.wi = 0; }
+  else if (B && !A && deadA) { m.bye = true; m.wi = 1; }
   else if (A && B) {
     if (r.w === 0 || r.w === 1) m.wi = r.w;
     else if (r.a != null && r.b != null && r.a !== r.b) m.wi = r.a > r.b ? 0 : 1;
@@ -111,9 +123,11 @@ export function tableOf(S, id) { for (const k in S.tables.on) if (S.tables.on[k]
 export function draw(names) {
   const l = names.map(x => x.trim()).filter(Boolean).slice(0, 32);
   for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
+  // Пары заполняются вразброс (0, 8, 4, 12, …), чтобы команды и пропуски делились поровну между половинами сетки.
+  const rev = p => ((p & 1) << 3) | ((p & 2) << 1) | ((p & 4) >> 1) | ((p & 8) >> 3);
   const out = Array(32).fill(''); let k = 0;
-  for (let i = 0; i < 32 && k < l.length; i += 2) out[i] = l[k++];
-  for (let i = 1; i < 32 && k < l.length; i += 2) out[i] = l[k++];
+  for (let p = 0; p < 16 && k < l.length; p++) out[2 * rev(p)] = l[k++];
+  for (let p = 0; p < 16 && k < l.length; p++) out[2 * rev(p) + 1] = l[k++];
   return out;
 }
 
