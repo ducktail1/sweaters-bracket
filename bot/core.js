@@ -96,6 +96,22 @@ export function createBot(env) {
     if (f.text) try { P = await decP(f.text); } catch { log('players.enc не расшифровался (сменили токен бота?)'); }
     return { P, sha: f.sha };
   }
+  // Чаты админов (чтобы присылать им уведомления об играх с контактами). Тоже зашифрованы: admins.enc { uid: ник }.
+  async function loadAdmins() {
+    const f = await readFile('admins.enc');
+    let A = {};
+    if (f.text) try { A = await decP(f.text); } catch {}
+    return { A, sha: f.sha };
+  }
+  async function rememberAdmin(u) {
+    const uid = String(u.id), nickname = (u.username || '').toLowerCase();
+    for (let n = 0; n < 3; n++) {
+      const { A, sha } = await loadAdmins();
+      if (A[uid] === nickname) return;
+      A[uid] = nickname;
+      if (await writeFile('admins.enc', await encP(A), sha, 'Бот: чат админа')) return;
+    }
+  }
   // Капитаны записаны под именем при регистрации; после переименования или удаления на сайте берём нынешнее имя.
   const withTeams = (S, P) => Object.fromEntries(Object.entries(P).map(([k, v]) => [k, { ...v, team: teamOf(S, v.team) }]));
   // change(P) меняет список капитанов; при гонке читаем заново и повторяем.
@@ -184,9 +200,12 @@ export function createBot(env) {
     const membersOf = name => Object.keys(P).filter(k => P[k].team === name); // капитан и игроки
     if (CHAT_ID) for (const m of news(f.text ? prev : null, next)) await send(CHAT_ID, m + `\n\n<a href="${esc(PAGE_URL)}">Сетка онлайн</a>`);
     const Mp = compute(prev), Mn = compute(next);
+    const { A: admins } = await loadAdmins();
     for (const [t, id] of Object.entries(next.tables.on)) {
       if (prev.tables.on[t] === id) continue;
       const m = Mn[id];
+      // Админам: кто садится за стол, с никами и телефонами, чтобы позвать команды.
+      for (const a of Object.keys(admins)) if (ADMINS.has(admins[a])) await send(a, `🍺 ${B('Стол ' + t)} · ${roundName(id)}\n${withContacts(P, m.A)}\nпротив ${withContacts(P, m.B)}`);
       for (const [me, opp] of [[m.A, m.B], [m.B, m.A]]) for (const c of membersOf(me)) await send(c, `🍺 Ваш матч! ${B('Стол ' + t)}\n${roundName(id)}: ${B(me)} против ${B(opp)}`, inline([[{ text: 'Открыть сетку', url: pageFor(me) }]]));
     }
     for (const id of ORDER) {
@@ -214,6 +233,14 @@ export function createBot(env) {
     const ids = Object.keys(P).filter(k => P[k].team === team);
     const cap = ids.find(k => P[k].role !== 'm'), pl = ids.filter(k => k !== cap);
     return `Состав: ${cap ? esc(nick(P[cap])) + ' (капитан)' : 'капитан не в боте'}` + (pl.length ? ', ' + pl.map(k => esc(nick(P[k]))).join(', ') : '');
+  }
+  // Для админов: «Команда (@капитан +7…, @напарник)».
+  function withContacts(P, team) {
+    if (!team) return '';
+    const ids = Object.keys(P).filter(k => P[k].team === team);
+    const cap = ids.find(k => P[k].role !== 'm'), order = cap ? [cap, ...ids.filter(k => k !== cap)] : ids;
+    const parts = order.map(k => [P[k].user ? '@' + P[k].user : '', P[k].phone || ''].filter(Boolean).join(' ')).filter(Boolean);
+    return esc(team) + (parts.length ? ` (${esc(parts.join(', '))})` : '');
   }
   async function joinTeam(u, chat, code, ctx) {
     const uid = String(u.id), { S } = ctx;
@@ -276,12 +303,13 @@ export function createBot(env) {
     if (lost) return `Выбыли: ${roundName(lost)}, победила команда ${B(M[lost].win)}.`;
     return 'Ждёте соперника из предыдущего матча.';
   }
-  function queueText(S, team) {
+  function queueText(S, team, P) {
+    const nm = t => (P ? withContacts(P, t) : esc(t)); // админам — с никами и телефонами
     if (!S.drawn) return 'Очередь появится после жеребьёвки.' + (team ? `\n\nВаша команда: ${B(team)}` : '');
     const M = compute(S), nx = queue(S, M);
     let t = `${B('Столы')}\n`;
-    for (let i = 1; i <= S.tables.n; i++) { const id = S.tables.on[i]; t += `${i}. ` + (id ? `${esc(M[id].A)} — ${esc(M[id].B)}` : 'свободен') + '\n'; }
-    t += `\n${B('Следующие')}\n` + (nx.length ? nx.slice(0, S.tables.n).map((id, i) => `⏳ ${i + 1}. ${esc(M[id].A)} — ${esc(M[id].B)}`).join('\n') : 'пусто');
+    for (let i = 1; i <= S.tables.n; i++) { const id = S.tables.on[i]; t += `${i}. ` + (id ? `${nm(M[id].A)} — ${nm(M[id].B)}` : 'свободен') + '\n'; }
+    t += `\n${B('Следующие')}\n` + (nx.length ? nx.slice(0, S.tables.n).map((id, i) => `⏳ ${i + 1}. ${nm(M[id].A)} — ${nm(M[id].B)}`).join('\n') : 'пусто');
     if (team) t += `\n\n${B(team)}: ${where(team, S)}`;
     return t;
   }
@@ -360,7 +388,7 @@ export function createBot(env) {
       const r = await sendSnapshot(chat, cur, ctx.sha, kb, team);
       return r.ok ? null : send(chat, txt + (admin ? `\n\n<i>Снимок не отправлен: ${esc(r.why)}</i>` : ''), kb);
     }
-    if (text === '⏳ Очередь' || text === '/queue') return send(chat, queueText(S, team));
+    if (text === '⏳ Очередь' || text === '/queue') return send(chat, queueText(S, team, admin ? P : null));
     if (text === '👥 Моя команда' || text === '/team') {
       return myTeam(chat, uid, ctx);
     }
@@ -544,6 +572,8 @@ export function createBot(env) {
     async handleUpdate(up) {
       const { S, sha } = await loadBracket(), ctx = { S, sha, P: withTeams(S, (await loadPlayers()).P) };
       try {
+        const from = up.message?.from || up.callback_query?.from;
+        if (from && isAdmin(from) && (up.message?.chat.type || 'private') === 'private') await rememberAdmin(from);
         if (up.message) await onMessage(up.message, ctx);
         else if (up.callback_query) await onCallback(up.callback_query, ctx);
       } catch (e) {
