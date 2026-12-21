@@ -122,7 +122,7 @@ export function createBot(env) {
       const path = (team && meta.teams?.[team]) || 'bracket.jpg', key = meta.bracket + ':' + path;
       const at = meta.at ? new Date(meta.at).toLocaleTimeString('ru-RU', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit' }) : '';
       const caption = cur + (path !== 'bracket.jpg' ? `Ваша команда ${B(team)} отмечена зелёным.\n` : '') +
-        (stale ? 'Снимок обновляется, свежий будет через минуту.' : at ? `Снимок на ${at}.` : '') + ' Онлайн-сетка по кнопке:';
+        (stale ? 'Снимок обновляется, свежий будет секунд через 20.' : at ? `Снимок на ${at}.` : '') + ' Онлайн-сетка по кнопке:';
       const extra = { chat_id: chat, caption, parse_mode: 'HTML', ...kb };
       const known = SNAP_IDS.get(key);
       if (known) { const m = await tg('sendPhoto', { ...extra, photo: known }); if (m) return m; }
