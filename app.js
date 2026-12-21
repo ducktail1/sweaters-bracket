@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=21';
+import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=22';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -376,39 +376,73 @@ pull();
 setInterval(pull, 20000);
 
 // Масштаб только сетки: ползунок, кнопки, щипок пальцами и Ctrl/трекпад-колесо.
-// CSS zoom меняет раскладку, поэтому прокрутка .board работает как обычно.
+// Во время жеста сетка масштабируется через transform (плавно, страница стоит на месте),
+// а по окончании масштаб фиксируется через CSS zoom, и прокрутка подгоняется так, чтобы картинка не сдвинулась.
 {
   const board = document.querySelector('.board'), rounds = $('rounds'), R = $('zR');
   const MIN = 25, MAX = 150;
-  let z = +store.get('zoom') || 100;
-  const set = (v, cx, cy) => {
-    v = Math.round(Math.min(MAX, Math.max(MIN, v)));
-    const r0 = rounds.getBoundingClientRect();
-    if (cx == null) { const b = board.getBoundingClientRect(); cx = b.left + b.width / 2; cy = Math.min(innerHeight, Math.max(0, b.top + b.height / 2)); }
-    const fx = (cx - r0.left) / r0.width, fy = (cy - r0.top) / r0.height;
-    z = v; rounds.style.zoom = z / 100; R.value = z; $('zV').textContent = z + '%'; store.set('zoom', z === 100 ? null : String(z));
-    const r1 = rounds.getBoundingClientRect();
-    board.scrollLeft += r1.left + fx * r1.width - cx;
-    if (r1.height !== r0.height) scrollBy(0, r1.top + fy * r1.height - cy);
+  const clamp = v => Math.min(MAX, Math.max(MIN, v));
+  let z = +store.get('zoom') || 100, live = null; // live: {v, cx, cy, fx, fy} — жест в процессе
+  const show = v => { R.value = Math.round(v); $('zV').textContent = Math.round(v) + '%'; };
+  const center = () => { const b = board.getBoundingClientRect(); return [b.left + b.width / 2, Math.min(innerHeight, Math.max(0, b.top + b.height / 2)) || innerHeight / 2]; };
+  // Предпросмотр: точка под (cx, cy) остаётся на месте.
+  const preview = (v, cx, cy) => {
+    v = clamp(v);
+    if (!live) {
+      if (cx == null) [cx, cy] = center();
+      const r = rounds.getBoundingClientRect();
+      live = { cx, cy, fx: (cx - r.left) / r.width, fy: (cy - r.top) / r.height };
+      rounds.style.transformOrigin = `${live.fx * 100}% ${live.fy * 100}%`;
+      rounds.style.willChange = 'transform';
+    }
+    live.v = v;
+    rounds.style.transform = `scale(${v / z})`;
+    show(v);
   };
-  rounds.style.zoom = z / 100; R.value = z; $('zV').textContent = z + '%';
-  R.addEventListener('input', () => set(+R.value));
+  // Фиксация: переводим transform в zoom и подгоняем прокрутку.
+  const commit = () => {
+    if (!live) return;
+    const { v, cx, cy, fx, fy } = live; live = null;
+    rounds.style.transform = rounds.style.transformOrigin = rounds.style.willChange = '';
+    z = Math.round(v * 10) / 10;
+    rounds.style.zoom = z / 100; show(z); store.set('zoom', Math.round(z) === 100 ? null : String(z));
+    const r = rounds.getBoundingClientRect();
+    board.scrollLeft += r.left + fx * r.width - cx;
+    const dy = r.top + fy * r.height - cy;
+    if (Math.abs(dy) >= 1) scrollBy({ top: dy, behavior: 'instant' });
+  };
+  const set = (v, cx, cy) => { preview(v, cx, cy); commit(); };
+  rounds.style.zoom = z / 100; show(z);
+  R.addEventListener('input', () => preview(+R.value));
+  R.addEventListener('change', commit);
   $('zOut').onclick = () => set(z - 10);
   $('zIn').onclick = () => set(z + 10);
   $('zFit').onclick = () => { const w = rounds.getBoundingClientRect().width / (z / 100); set(Math.floor(board.clientWidth / w * 100)); board.scrollLeft = 0; };
   let pinch = null;
   const mid = t => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
   const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-  board.addEventListener('touchstart', e => { if (e.touches.length === 2) pinch = { d: dist(e.touches), z }; }, { passive: true });
-  board.addEventListener('touchmove', e => {
-    if (!pinch || e.touches.length !== 2) return;
+  board.addEventListener('touchstart', e => {
+    if (e.touches.length !== 2) return;
     e.preventDefault();
-    set(pinch.z * dist(e.touches) / pinch.d, ...mid(e.touches));
+    pinch = { d: dist(e.touches), z, at: mid(e.touches) };
   }, { passive: false });
-  board.addEventListener('touchend', e => { if (e.touches.length < 2) pinch = null; });
+  board.addEventListener('touchmove', e => {
+    if (!pinch) return;
+    e.preventDefault(); // пока идёт щипок, страница не прокручивается
+    if (e.touches.length === 2) preview(pinch.z * dist(e.touches) / pinch.d, ...pinch.at);
+  }, { passive: false });
+  const end = e => { if (pinch && e.touches.length < 2) { pinch = null; commit(); } };
+  board.addEventListener('touchend', end);
+  board.addEventListener('touchcancel', end);
   // iOS Safari: не даём щипку внутри сетки масштабировать всю страницу.
-  for (const ev of ['gesturestart', 'gesturechange']) board.addEventListener(ev, e => e.preventDefault());
-  board.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault(); set(z * Math.exp(-e.deltaY / 200), e.clientX, e.clientY); }, { passive: false });
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) board.addEventListener(ev, e => e.preventDefault());
+  let wt = 0;
+  board.addEventListener('wheel', e => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    preview((live ? live.v : z) * Math.exp(-e.deltaY / 200), e.clientX, e.clientY);
+    clearTimeout(wt); wt = setTimeout(commit, 150);
+  }, { passive: false });
 }
 // Новая версия сайта: раз в минуту сверяем номер ?v= в свежем index.html со своим и перезагружаемся.
 // cache:'reload' заодно обновляет кэш браузера, поэтому перезагрузка берёт новую страницу.
