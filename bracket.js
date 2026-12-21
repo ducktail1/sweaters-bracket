@@ -3,7 +3,7 @@ export const ROUNDS = ['1/16 финала', '1/8 финала', 'Четверт�
 export const R = ROUNDS.length;
 
 export function blank() {
-  return { title: 'Турнирная сетка', teams: Array(32).fill(''), res: {}, regOpen: true, tables: { n: 4, on: {} } };
+  return { title: 'Турнирная сетка', teams: Array(32).fill(''), res: {}, regOpen: true, tables: { n: 4, on: {} }, renamed: {} };
 }
 
 const num = v => (v === '' || v == null || isNaN(+v) ? null : Math.max(0, Math.floor(+v)));
@@ -19,6 +19,9 @@ export function clean(x) {
     const on = x.tables.on && typeof x.tables.on === 'object' ? x.tables.on : {};
     for (const k in on) if (+k >= 1 && +k <= o.tables.n && /^(\d-\d+|3rd)$/.test(on[k])) o.tables.on[+k] = on[k];
   }
+  // Переименования с сайта: старое имя → новое. По ним бот находит капитана переименованной команды.
+  if (x.renamed && typeof x.renamed === 'object')
+    for (const [k, v] of Object.entries(x.renamed).slice(-100)) if (typeof v === 'string' && k !== v) o.renamed[k.slice(0, 60)] = v.slice(0, 60);
   if (x.res && typeof x.res === 'object')
     for (const k in x.res) {
       const r = x.res[k];
@@ -75,6 +78,7 @@ export function serialize(S) {
   return '{\n  "title": ' + JSON.stringify(S.title) + ',\n  "teams": [\n' +
     S.teams.map(t => '    ' + JSON.stringify(t)).join(',\n') + '\n  ],\n  "regOpen": ' + JSON.stringify(S.regOpen ?? true) +
     ',\n  "tables": ' + JSON.stringify(S.tables ?? { n: 4, on: {} }) +
+    ',\n  "renamed": ' + JSON.stringify(S.renamed ?? {}) +
     ',\n  "res": {' + (res ? '\n' + res + '\n  ' : '') + '}\n}\n';
 }
 
@@ -113,6 +117,13 @@ export function draw(names) {
   return out;
 }
 
+// Нынешнее имя команды по имени, под которым её знает бот (с учётом переименований); null, если команды больше нет.
+export function teamOf(S, name) {
+  let n = name;
+  for (let i = 0; i < 20 && n && S.renamed?.[n]; i++) n = S.renamed[n];
+  return n && S.teams.includes(n) ? n : null;
+}
+
 // Изменения организатора с сайта. Одна и та же логика для сайта и для бота. Возвращает текст ошибки или null.
 export function applyOp(st, op) {
   if (op.type === 'result') {
@@ -141,6 +152,25 @@ export function applyOp(st, op) {
     st.teams[i] = name;
     return null;
   }
+  if (op.type === 'rename') {
+    const from = String(op.from || ''), to = String(op.to || '').replace(/\s+/g, ' ').trim();
+    const i = st.teams.indexOf(from);
+    if (!from || i < 0) return 'Такой команды уже нет, обновите страницу';
+    if (to.length < 2 || to.length > 40) return 'Название от 2 до 40 символов';
+    if (to === from) return null;
+    if (st.teams.some((t, j) => j !== i && t && t.toLowerCase() === to.toLowerCase())) return 'Такая команда уже есть';
+    st.teams[i] = to; // результаты привязаны к месту в сетке, поэтому сохраняются
+    st.renamed = { ...(st.renamed || {}), [from]: to };
+    delete st.renamed[to];
+    return null;
+  }
+  if (op.type === 'remove') {
+    const i = st.teams.indexOf(String(op.name || ''));
+    if (i < 0) return 'Такой команды уже нет, обновите страницу';
+    if (!st.regOpen || Object.keys(st.res).length) return 'После жеребьёвки команду не удалить. Если она не пришла, отметьте победителем соперника.';
+    st.teams[i] = '';
+    return null;
+  }
   if (op.type === 'tables') {
     const n = Math.floor(+op.n);
     if (!(n >= 1 && n <= 16)) return 'Столов может быть от 1 до 16';
@@ -149,7 +179,7 @@ export function applyOp(st, op) {
   }
   if (op.type === 'restore') {
     const p = clean(op.state);
-    st.title = p.title; st.teams = p.teams; st.res = p.res; st.regOpen = p.regOpen; st.tables = p.tables;
+    st.title = p.title; st.teams = p.teams; st.res = p.res; st.regOpen = p.regOpen; st.tables = p.tables; st.renamed = p.renamed;
     return null;
   }
   return 'Неизвестное действие';
@@ -160,5 +190,7 @@ export function opMessage(op) {
   if (op.type === 'teams') return 'Команды и жеребьёвка (сайт)';
   if (op.type === 'add') return `Регистрация: ${op.name} (сайт)`;
   if (op.type === 'tables') return `Столов: ${op.n} (сайт)`;
+  if (op.type === 'rename') return `Переименование: ${op.from} → ${op.to} (сайт)`;
+  if (op.type === 'remove') return `Удалена команда: ${op.name} (сайт)`;
   return 'Отмена последнего изменения (сайт)';
 }
