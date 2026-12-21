@@ -28,6 +28,8 @@ export function createBot(env) {
   const TOKEN = env.TELEGRAM_TOKEN, GH = env.GH_TOKEN, REPO = env.REPO || 'ducktail1/sweaters-bracket';
   const BRANCH = env.BRANCH || 'main';
   const ADMINS = new Set(String(env.ADMINS || '').split(/[\s,]+/).map(s => s.replace(/^@/, '').toLowerCase()).filter(Boolean));
+  // Владелец — первый ник в ADMINS: только ему доступна полная очистка турнира.
+  const OWNER_NICK = [...ADMINS][0] || '';
   const CHAT_ID = env.CHAT_ID && env.CHAT_ID !== '-' ? env.CHAT_ID : '';
   const [OWNER, NAME] = REPO.split('/');
   const PAGE_URL = env.PAGE_URL || `https://${OWNER.toLowerCase()}.github.io/${NAME}/`;
@@ -194,18 +196,20 @@ export function createBot(env) {
 
   // ---------- клавиатуры ----------
   const isAdmin = u => !!u?.username && ADMINS.has(u.username.toLowerCase());
+  const isOwner = u => !!OWNER_NICK && u?.username?.toLowerCase() === OWNER_NICK;
   function keyboard(u) {
     const rows = [[{ text: '📝 Регистрация' }, { text: '🏆 Сетка' }], [{ text: '⏳ Очередь' }, { text: '👥 Моя команда' }]];
     if (isAdmin(u)) rows.push([{ text: '✏️ Результат' }, { text: '📋 Таблица' }, { text: '⚙️ Управление' }]);
     return { reply_markup: { keyboard: rows, resize_keyboard: true, is_persistent: true } };
   }
-  function manageMenu(S) {
+  function manageMenu(S, owner = false) {
     const n = S.teams.filter(Boolean).length, started = Object.keys(S.res).length > 0;
     return inline([
       [{ text: S.regOpen ? '🔒 Закрыть регистрацию' : '🔓 Открыть регистрацию', callback_data: 'reg' }],
       [{ text: `🎲 Жеребьёвка (${n} команд)`, callback_data: 'draw?' }],
       [{ text: '➖', callback_data: 'tb:-' }, { text: `Столов: ${S.tables.n}`, callback_data: 'noop' }, { text: '➕', callback_data: 'tb:+' }],
-      [{ text: started ? '👥 Команды' : '👥 Команды (удалить)', callback_data: 'teams' }]
+      [{ text: started ? '👥 Команды' : '👥 Команды (удалить)', callback_data: 'teams' }],
+      ...(owner ? [[{ text: '🧹 Очистить всё', callback_data: 'wipe?' }]] : [])
     ]);
   }
   function resultMenu(chat, S) {
@@ -250,7 +254,7 @@ export function createBot(env) {
     }
     if (admin && (text === '✏️ Результат' || text === '/result')) return resultMenu(chat, S);
     if (admin && (text === '📋 Таблица' || text === '/table')) return send(chat, tableText(S), inline([[{ text: 'Открыть сетку', url: PAGE_URL }]]));
-    if (admin && (text === '⚙️ Управление' || text === '/admin')) return send(chat, `Регистрация ${S.regOpen ? 'открыта' : 'закрыта'}. Команд: ${S.teams.filter(Boolean).length}.`, manageMenu(S));
+    if (admin && (text === '⚙️ Управление' || text === '/admin')) return send(chat, `Регистрация ${S.regOpen ? 'открыта' : 'закрыта'}. Команд: ${S.teams.filter(Boolean).length}.`, manageMenu(S, isOwner(u)));
     return send(chat, 'Выберите действие на клавиатуре внизу.', keyboard(u));
   }
 
@@ -327,8 +331,16 @@ export function createBot(env) {
       const err = await commit(ctx, st => { delete st.res[id]; }, `${roundName(id)}: стёрт результат ${m.A} — ${m.B} (бот)`);
       return send(chat, err || 'Результат стёрт, матч снова в очереди.');
     }
-    if (d === 'reg') { const err = await commit(ctx, st => { st.regOpen = !st.regOpen; }, 'Регистрация: переключение'); return send(chat, err || `Регистрация ${ctx.S.regOpen ? 'открыта' : 'закрыта'}.`, manageMenu(ctx.S)); }
-    if (d.startsWith('tb:')) { const err = await commit(ctx, st => { st.tables.n = Math.min(16, Math.max(1, st.tables.n + (d === 'tb:+' ? 1 : -1))); }, 'Количество столов'); return send(chat, err || `Столов: ${ctx.S.tables.n}.`, manageMenu(ctx.S)); }
+    if (d === 'reg') { const err = await commit(ctx, st => { st.regOpen = !st.regOpen; }, 'Регистрация: переключение'); return send(chat, err || `Регистрация ${ctx.S.regOpen ? 'открыта' : 'закрыта'}.`, manageMenu(ctx.S, isOwner(u))); }
+    if (d.startsWith('tb:')) { const err = await commit(ctx, st => { st.tables.n = Math.min(16, Math.max(1, st.tables.n + (d === 'tb:+' ? 1 : -1))); }, 'Количество столов'); return send(chat, err || `Столов: ${ctx.S.tables.n}.`, manageMenu(ctx.S, isOwner(u))); }
+    if (d === 'wipe?' && isOwner(u)) return send(chat, '🧹 Очистить турнир полностью?\nУдалятся все команды, результаты, столы и капитаны. Регистрация откроется заново. Название и число столов останутся.', inline([[{ text: '🧹 Да, очистить всё', callback_data: 'wipe!' }, { text: 'Нет', callback_data: 'noop' }]]));
+    if (d === 'wipe!' && isOwner(u)) {
+      const err = await commit(ctx, st => { const b = blank(); st.teams = b.teams; st.res = {}; st.renamed = {}; st.tables.on = {}; st.regOpen = true; }, 'Полная очистка турнира (бот)');
+      if (err) return send(chat, err);
+      ctx.P = await changePlayers(P => { for (const k of Object.keys(P)) delete P[k]; }, 'Капитаны: полная очистка');
+      log('очистка', u.username);
+      return send(chat, '🧹 Готово: сетка пустая, регистрация открыта.', manageMenu(ctx.S, true));
+    }
     if (d === 'draw?') {
       const n = S.teams.filter(Boolean).length;
       if (n < 2) return send(chat, 'Для жеребьёвки нужно хотя бы 2 команды.');
