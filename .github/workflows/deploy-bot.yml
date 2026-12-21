@@ -10,6 +10,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Проверить, что ключи на месте
@@ -24,7 +26,10 @@ jobs:
           [ -n "$CFA" ] || { echo "::error::Нет секрета CLOUDFLARE_ACCOUNT_ID"; ok=0; }
           [ -n "$TG" ]  || { echo "::error::Нет секрета TELEGRAM_TOKEN"; ok=0; }
           [ -n "$GH" ]  || { echo "::error::Нет секрета BOT_GITHUB_TOKEN"; ok=0; }
-          [ $ok = 1 ]
+          [ $ok = 1 ] || exit 1
+          # Бот пишет в репозиторий (регистрация, результаты), поэтому токену нужна запись.
+          push=$(curl -fsS -H "Authorization: Bearer $GH" https://api.github.com/repos/${{ github.repository }} | jq -r '.permissions.push // false')
+          [ "$push" = "true" ] || { echo "::error::BOT_GITHUB_TOKEN не даёт записи в ${{ github.repository }}. Нужен доступ к этому репозиторию и Contents: Read and write."; exit 1; }
       - name: Деплой
         id: deploy
         uses: cloudflare/wrangler-action@v3
@@ -53,12 +58,16 @@ jobs:
         run: |
           echo "Воркер: $URL"
           [ -n "$URL" ] || { echo "::warning::Не узнал адрес воркера. Откройте https://sweaters-bracket-bot.<поддомен>.workers.dev/setup в браузере"; exit 0; }
-          sleep 5
-          curl -fsS "$URL/setup" && echo
+          # Новый адрес *.workers.dev начинает отвечать не сразу: пробуем до 2 минут.
+          for i in $(seq 1 12); do
+            if out=$(curl -fsS "$URL/setup"); then echo "$out"; exit 0; fi
+            echo "Воркер ещё не отвечает, жду 10 с… ($i/12)"; sleep 10
+          done
+          echo "::error::Воркер не ответил на /setup. Откройте $URL/setup в браузере."; exit 1
       - name: Записать адрес API для сайта в config.json
         if: steps.deploy.outputs.deployment-url != ''
         env:
-          GH_TOKEN: ${{ secrets.BOT_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           URL: ${{ steps.deploy.outputs.deployment-url }}
         run: |
           cur=$(gh api "repos/${{ github.repository }}/contents/config.json?ref=${{ github.ref_name }}" 2>/dev/null || echo '{}')
