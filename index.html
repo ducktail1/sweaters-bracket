@@ -34,7 +34,12 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .champ{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:8px 0}
 .champ .lbl{color:var(--mut);font-size:15px}
 .champ .nm{font:var(--tw) clamp(24px,3.4vw,36px)/1.15 var(--tf);color:var(--acc)}
-.board{overflow-x:auto;padding:8px 0 28px}
+.board{overflow-x:auto;padding:8px 0 28px;touch-action:pan-x pan-y}
+.zoom{display:flex;align-items:center;gap:8px;padding:4px 0;color:var(--mut);font-size:13px}
+.zoom button{min-height:34px;min-width:34px;padding:0 10px;font-size:18px;line-height:1;color:var(--ink);border-color:var(--line)}
+.zoom button.fit{font-size:13px}
+.zoom input{flex:1;max-width:260px;accent-color:var(--acc);height:34px}
+.zoom output{min-width:40px;text-align:right;font-variant-numeric:tabular-nums}
 .rounds{display:grid;grid-template-columns:repeat(4,minmax(210px,1fr)) minmax(220px,1fr);gap:0 28px;min-width:1180px}
 .rh{font-weight:700;font-size:16px;padding:8px 0;border-bottom:3px solid var(--acc);margin-bottom:8px;display:flex;justify-content:space-between;gap:8px}
 .rh span{font-weight:500;color:var(--mut);font-size:13px;font-family:var(--bf);text-transform:none}
@@ -160,6 +165,7 @@ body[data-hl=c] .tb i{animation:pulse 1.2s infinite}
   <div id="status"><span class="sync off" id="dot"></span><span id="stText">Загружаю сетку…</span><button type="button" class="tg" id="liveTg" hidden aria-controls="live"></button></div>
   <div class="champ" id="champ" hidden><span class="lbl">Победитель турнира</span><span class="nm" id="champName"></span></div>
   <div class="live" id="live" hidden></div>
+  <div class="zoom" id="zoom" aria-label="Масштаб сетки"><button type="button" id="zOut" aria-label="Уменьшить">−</button><input type="range" id="zR" min="25" max="150" step="5" value="100" aria-label="Масштаб сетки"><button type="button" id="zIn" aria-label="Увеличить">+</button><output id="zV">100%</output><button type="button" class="fit" id="zFit">Вся сетка</button></div>
   <div class="board"><div class="rounds" id="rounds"></div></div>
   <p class="note" id="note">Сетка обновляется сама каждые 20 секунд.</p>
 </main>
@@ -274,6 +280,6 @@ body[data-hl=c] .tb i{animation:pulse 1.2s infinite}
 </dialog>
 
 <!-- v= меняем при каждой правке JS, чтобы Safari не держал старую версию из кэша -->
-<script type="module" src="app.js?v=20"></script>
+<script type="module" src="app.js?v=21"></script>
 </body>
 </html>
