@@ -235,7 +235,6 @@ export function createBot(env) {
       rows.push([{ text: P[uid].phone ? '📱 Изменить телефон' : '📱 Указать телефон', callback_data: 'phone' }]);
       if (Object.values(P).filter(p => p.team === team).length < MAX_PLAYERS) rows.push([{ text: '➕ Добавить напарника', callback_data: 'invite' }]);
       for (const k of Object.keys(P)) if (P[k].team === team && P[k].role === 'm') rows.push([{ text: '❌ Убрать ' + nick(P[k]), callback_data: 'kick?' + k }]);
-      if (S.regOpen && !Object.keys(S.res).length) rows.push([{ text: '✏️ Переименовать', callback_data: 'rename' }, { text: '❌ Отменить регистрацию', callback_data: 'unreg?' }]);
     } else rows.push([{ text: '🚪 Выйти из команды', callback_data: 'leave?' }]);
     const ph = isCap(P, uid) ? `\nТелефон для связи: ${P[uid].phone ? esc(P[uid].phone) : 'не указан'}` : '';
     return send(chat, `${B(team)}\n${where(team, S)}\n\n${rosterText(P, team)}${ph}`, inline(rows));
@@ -338,7 +337,8 @@ export function createBot(env) {
     const { S, P } = ctx, admin = isAdmin(u), team = P[uid]?.team || null;
     const asked = msg.reply_to_message?.from?.is_bot ? msg.reply_to_message.text || '' : '';
 
-    if (asked.startsWith(ASK_REG) || asked.startsWith(ASK_RENAME)) return onTeamName(u, chat, text, asked.startsWith(ASK_RENAME), ctx);
+    if (asked.startsWith(ASK_RENAME)) return send(chat, 'Переименовать команду можно через организаторов.');
+    if (asked.startsWith(ASK_REG)) return onTeamName(u, chat, text, false, ctx);
     // Телефон: кнопка «Отправить мой номер» или номер текстом — только от капитана.
     if (msg.contact && isCap(P, uid)) return savePhone(u, chat, msg.contact.phone_number, ctx);
     if (isCap(P, uid) && /^\+?[\d\s()\-]{10,20}$/.test(text)) return savePhone(u, chat, text, ctx);
@@ -366,7 +366,7 @@ export function createBot(env) {
     }
     if (text === '📝 Регистрация' || text === '/register') {
       if (team && !isCap(P, uid)) return send(chat, `Вы игрок команды ${B(team)}. С одного аккаунта можно только одну команду.`);
-      if (team) return send(chat, `Вы уже зарегистрировали команду ${B(team)}. С одного аккаунта можно только одну.`, S.regOpen ? inline([[{ text: '✏️ Переименовать', callback_data: 'rename' }, { text: '❌ Отменить', callback_data: 'unreg?' }]]) : {});
+      if (team) return send(chat, `Вы уже зарегистрировали команду ${B(team)}. С одного аккаунта можно только одну. Переименовать или отменить регистрацию можно через организаторов.`);
       if (!S.regOpen) return send(chat, 'Регистрация закрыта.');
       if (S.teams.filter(Boolean).length >= 32) return send(chat, 'Свободных мест нет 😔');
       return ask(chat, `${ASK_REG} Напишите название в ответ на это сообщение.`, 'Название команды');
@@ -397,7 +397,7 @@ export function createBot(env) {
     ctx.P = await changePlayers(P => { for (const k of Object.keys(P)) if (old && P[k].team === old) P[k].team = name; P[uid] = { ...(P[uid] || {}), team: name, user: u.username || '' }; }, old ? 'Капитан: переименование' : 'Капитан: регистрация');
     log(old ? 'переименование' : 'регистрация', name);
     if (old) return send(chat, `Готово, теперь вы ${B(name)}.`, keyboard(u));
-    await send(chat, `✅ Команда ${B(name)} зарегистрирована!\nКогда будет жеребьёвка и ваш матч, я напишу.`);
+    await send(chat, `✅ Команда ${B(name)} зарегистрирована!\nКогда будет жеребьёвка и ваш матч, я напишу.\n\nВ команде два человека: пригласите напарника, он тоже будет получать оповещения.`, inline([[{ text: '➕ Добавить напарника', callback_data: 'invite' }]]));
     return askPhone(chat);
   }
 
@@ -420,7 +420,8 @@ export function createBot(env) {
     await tg('answerCallbackQuery', { callback_query_id: q.id });
     if (!chat || d === 'noop') return;
     const { S } = ctx, team = ctx.P[uid]?.team;
-    if (team && !isCap(ctx.P, uid) && (d === 'rename' || d.startsWith('unreg'))) return send(chat, 'Это может сделать только капитан.');
+    // Переименование и отмена регистрации — только через организаторов (решение Алексея).
+    if (d === 'rename' || d.startsWith('unreg')) return send(chat, 'Переименовать команду или отменить регистрацию можно через организаторов.');
     if (d === 'rename') return S.regOpen ? ask(chat, `${ASK_RENAME} Напишите в ответ на это сообщение.`, 'Название команды') : send(chat, 'Регистрация закрыта.');
     if (d === 'phone' && team && isCap(ctx.P, uid)) return askPhone(chat);
     if (d === 'invite' && team && isCap(ctx.P, uid)) return send(chat, `Перешлите эту ссылку напарнику. Открыв её, он попадёт в ${B(team)} и будет получать те же оповещения:\n${await inviteLink(team)}`, { link_preview_options: { is_disabled: true } });
