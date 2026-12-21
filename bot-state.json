@@ -35,7 +35,7 @@
     ""
   ],
   "regOpen": false,
-  "tables": {"n":2,"on":{"1":"3-0"}},
+  "tables": {"n":2,"on":{}},
   "renamed": {},
   "res": {
     "1-0": {"a":null,"b":null,"w":1},
@@ -43,6 +43,7 @@
     "1-2": {"a":null,"b":null,"w":1},
     "1-3": {"a":null,"b":null,"w":1},
     "2-0": {"a":null,"b":null,"w":1},
-    "2-1": {"a":null,"b":null,"w":0}
+    "2-1": {"a":null,"b":null,"w":0},
+    "3-0": {"a":null,"b":null,"w":0}
   }
 }
