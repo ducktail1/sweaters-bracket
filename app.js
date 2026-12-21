@@ -380,9 +380,9 @@ setInterval(pull, 20000);
 // а по окончании масштаб фиксируется через CSS zoom, и прокрутка подгоняется так, чтобы картинка не сдвинулась.
 {
   const board = document.querySelector('.board'), rounds = $('rounds'), R = $('zR');
-  const MIN = 25, MAX = 150;
+  const MIN = 25, MAX = 100;
   const clamp = v => Math.min(MAX, Math.max(MIN, v));
-  let z = +store.get('zoom') || 100, live = null; // live: {v, cx, cy, fx, fy} — жест в процессе
+  let z = clamp(+store.get('zoom') || 100), live = null; // live: {v, cx, cy, fx, fy} — жест в процессе
   const show = v => { R.value = Math.round(v); $('zV').textContent = Math.round(v) + '%'; };
   const center = () => { const b = board.getBoundingClientRect(); return [b.left + b.width / 2, (Math.max(b.top, 0) + Math.min(b.bottom, innerHeight)) / 2]; };
   // Предпросмотр: точка под (cx, cy) остаётся на месте.
