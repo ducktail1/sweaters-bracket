@@ -1,3 +1,9 @@
 {
-  "api": "https://sweaters-bracket-bot.leshkautkin.workers.dev"
+  "api": "https://sweaters-bracket-bot.leshkautkin.workers.dev",
+  "key": {
+    "v": 1,
+    "salt": "usuLoUaX0V+Kc8MaTrvwHw==",
+    "iv": "gqkrQxxzOs0oelYK",
+    "data": "uUySD+BNdXbGaGTxw87eV2pQJ0qYOnW9KI2dtNENlLO4Ssk9fht/jlOrJjRZ4BeKg7dZc6JZok1MwmZsbtXgRzmURuu0dtCXc+GuNY1OhNrdj1V+TwvIJLJMF9tNLoqeEJ4JZP3quVrbKQePBQ=="
+  }
 }
