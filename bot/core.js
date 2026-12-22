@@ -421,7 +421,7 @@ export function createBot(env) {
   function manageMenu(S, owner = false) {
     const n = S.teams.filter(Boolean).length, started = Object.keys(S.res).length > 0;
     return inline([
-      [{ text: S.regOpen ? '🔒 Закрыть регистрацию' : '🔓 Открыть регистрацию', callback_data: 'reg' }],
+      ...(S.drawn ? [] : [[{ text: S.regOpen ? '🔒 Закрыть регистрацию' : '🔓 Открыть регистрацию', callback_data: 'reg' }]]),
       [{ text: `🎲 Жеребьёвка (${n} команд)`, callback_data: 'draw?' }],
       [{ text: '➖', callback_data: 'tb:-' }, { text: `Столов: ${S.tables.n}`, callback_data: 'noop' }, { text: '➕', callback_data: 'tb:+' }],
       [{ text: started ? '👥 Команды' : '👥 Команды (удалить)', callback_data: 'teams' }, { text: '📊 Статистика', callback_data: 'stats' }],
@@ -580,7 +580,7 @@ export function createBot(env) {
       const err = await commit(ctx, st => { delete st.res[id]; }, `${roundName(id)}: стёрт результат ${m.A} — ${m.B} (бот)`);
       return send(chat, err || 'Результат стёрт, матч снова в очереди.');
     }
-    if (d === 'reg') { const err = await commit(ctx, st => { st.regOpen = !st.regOpen; if (st.regOpen) st.drawn = false; }, 'Регистрация: переключение'); return send(chat, err || `Регистрация ${ctx.S.regOpen ? 'открыта' : 'закрыта'}.`, manageMenu(ctx.S, isOwner(u))); }
+    if (d === 'reg') { const err = await commit(ctx, st => { if (st.drawn) return 'Жеребьёвка уже прошла, регистрацию не открыть. Начать турнир заново: 🧹 Очистить всё.'; st.regOpen = !st.regOpen; }, 'Регистрация: переключение'); return send(chat, err || `Регистрация ${ctx.S.regOpen ? 'открыта' : 'закрыта'}.`, manageMenu(ctx.S, isOwner(u))); }
     if (d.startsWith('tb:')) { const err = await commit(ctx, st => { st.tables.n = Math.min(16, Math.max(1, st.tables.n + (d === 'tb:+' ? 1 : -1))); }, 'Количество столов'); return send(chat, err || `Столов: ${ctx.S.tables.n}.`, manageMenu(ctx.S, isOwner(u))); }
     if (d === 'stats') return send(chat, await statsText());
     if (d === 'wipe?' && isOwner(u)) return send(chat, '🧹 Очистить турнир полностью?\nУдалятся все команды, результаты, столы, капитаны и статистика бота. Регистрация откроется заново. Название и число столов останутся.', inline([[{ text: '🧹 Да, очистить всё', callback_data: 'wipe!' }, { text: 'Нет', callback_data: 'noop' }]]));
