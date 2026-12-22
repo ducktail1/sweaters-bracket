@@ -34,9 +34,9 @@
     "",
     ""
   ],
-  "regOpen": false,
-  "drawn": true,
-  "tables": {"n":2,"on":{"2":"3-1"}},
+  "regOpen": true,
+  "drawn": false,
+  "tables": {"n":2,"on":{}},
   "renamed": {},
   "res": {
     "2-0": {"a":null,"b":null,"w":0},
