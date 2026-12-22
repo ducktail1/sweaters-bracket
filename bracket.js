@@ -29,6 +29,8 @@ export function clean(x) {
       const r = x.res[k];
       if (/^(\d-\d+|3rd)$/.test(k) && r && typeof r === 'object') o.res[k] = { a: num(r.a), b: num(r.b), w: r.w === 0 || r.w === 1 ? r.w : null };
     }
+  // Есть результаты — значит, жеребьёвка была: сетку видят все, регистрация закрыта (защита от случайного «Открыть регистрацию»).
+  if (Object.keys(o.res).length) { o.drawn = true; o.regOpen = false; }
   return o;
 }
 
