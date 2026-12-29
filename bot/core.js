@@ -285,11 +285,11 @@ export function createBot(env) {
     // Excel считает формулой всё, что начинается с = + - @, поэтому такое экранируем.
     const cell = v => { let t = String(v ?? ''); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
     const phone = p => String(p?.phone || '').replace(/^\+/, '').replace(/^7(\d{3})(\d{3})(\d{2})(\d{2})$/, '7 $1 $2-$3-$4');
-    const rows = [['№', 'Команда', 'Ник капитана', 'Телефон капитана', 'Ник напарника']];
+    const rows = [['№', 'Команда', 'Имя капитана', 'Ник капитана', 'Телефон капитана', 'Ник напарника']];
     S.teams.filter(Boolean).forEach((team, i) => {
       const ids = Object.keys(P).filter(k => P[k].team === team);
       const cap = P[ids.find(k => P[k].role !== 'm')], mate = P[ids.find(k => P[k].role === 'm')];
-      rows.push([i + 1, team, cap?.user, phone(cap), mate?.user]);
+      rows.push([i + 1, team, cap?.name, cap?.user, phone(cap), mate?.user]);
     });
     const csv = '\uFEFF' + rows.map(r => r.map(cell).join(';')).join('\r\n') + '\r\n';
 
@@ -373,7 +373,7 @@ export function createBot(env) {
     if (!botName) botName = (await tg('getMe', {}))?.username || '';
     return `https://t.me/${botName}?start=j${await inviteCode(team)}`;
   }
-  const nick = p => (p.user ? '@' + p.user : 'без ника');
+  const nick = p => (p.user ? '@' + p.user : p.name || 'без ника');
   function rosterText(P, team) {
     const ids = Object.keys(P).filter(k => P[k].team === team);
     const cap = ids.find(k => P[k].role !== 'm'), pl = ids.filter(k => k !== cap);
@@ -384,7 +384,7 @@ export function createBot(env) {
     if (!team) return '';
     const ids = Object.keys(P).filter(k => P[k].team === team);
     const cap = ids.find(k => P[k].role !== 'm'), order = cap ? [cap, ...ids.filter(k => k !== cap)] : ids;
-    const parts = order.map(k => [P[k].user ? '@' + P[k].user : '', P[k].phone || ''].filter(Boolean).join(' ')).filter(Boolean);
+    const parts = order.map(k => [P[k].user ? '@' + P[k].user : P[k].name || '', P[k].phone || ''].filter(Boolean).join(' ')).filter(Boolean);
     return esc(team) + (parts.length ? ` (${esc(parts.join(', '))})` : '');
   }
   async function joinTeam(u, chat, code, ctx) {
@@ -554,23 +554,24 @@ export function createBot(env) {
     return send(chat, 'Выберите действие на клавиатуре внизу.', keyboard(u));
   }
 
-  // Админ заводит команду за капитана: «название, @ник, телефон». Чата с капитаном нет, поэтому ключ site:<название>.
+  // Админ заводит команду за капитана: «название, @ник или имя, телефон». Чата с капитаном нет, поэтому ключ site:<название>.
   async function adminAdd(u, chat, text, ctx) {
     const [first = '', ...rest] = text.split(/[,;\n]/).map(x => x.trim());
     const name = first.replace(/\s+/g, ' ');
-    const again = why => ask(chat, `${ASK_ADD} ${why} Ответьте на это сообщение: название, @ник, телефон.`, 'Название, @ник, телефон');
+    const again = why => ask(chat, `${ASK_ADD} ${why} Ответьте на это сообщение: название, @ник или имя, телефон.`, 'Название, @ник или имя, телефон');
     if (name.startsWith('/')) return again('Название не может начинаться с /.');
-    let nickname = '', phone = '';
+    let nickname = '', phone = '', person = '';
     for (const part of rest.filter(Boolean)) {
       if (/^@[A-Za-z0-9_]{4,32}$/.test(part)) nickname = part.slice(1);
       else if (/^\+?[\d\s()\-]+$/.test(part) && normPhone(part)) phone = normPhone(part);
-      else return again(`Не понял «${esc(part)}»: ник пишется с @, телефон цифрами.`);
+      else if (!person && !part.startsWith('@') && /\p{L}/u.test(part)) person = part.slice(0, 40);
+      else return again(`Не понял «${esc(part)}»: ник пишется с @, имя без него, телефон цифрами.`);
     }
     const op = { type: 'add', name };
     const err = await commit(ctx, st => applyOp(st, op), st => `Регистрация: ${name} (бот, админ)`);
     if (err) return send(chat, err, keyboard(u));
-    ctx.P = await changePlayers(P => { delete P['site:' + name]; if (nickname || phone) P['site:' + name] = { team: name, user: nickname, ...(phone && { phone }) }; }, 'Админ: добавил команду');
-    return send(chat, `✅ Команда ${B(name)} добавлена.` + (nickname ? `\nНик: @${esc(nickname)}` : '') + (phone ? `\nТелефон: ${esc(phone)}` : '') + '\nОповещения капитану бот присылать не будет.',
+    ctx.P = await changePlayers(P => { delete P['site:' + name]; if (nickname || phone || person) P['site:' + name] = { team: name, user: nickname, ...(person && { name: person }), ...(phone && { phone }) }; }, 'Админ: добавил команду');
+    return send(chat, `✅ Команда ${B(name)} добавлена.` + (person ? `\nИмя: ${esc(person)}` : '') + (nickname ? `\nНик: @${esc(nickname)}` : '') + (phone ? `\nТелефон: ${esc(phone)}` : '') + '\nОповещения капитану бот присылать не будет.',
       inline([[{ text: '➕ Добавить ещё', callback_data: 'add' }]]));
   }
 
@@ -671,7 +672,7 @@ export function createBot(env) {
     if (d === 'reg') { const err = await commit(ctx, st => { st.regOpen = !st.regOpen; if (st.regOpen) st.drawn = false; }, 'Регистрация: переключение'); return send(chat, err || `Регистрация ${ctx.S.regOpen ? 'открыта' : 'закрыта'}.`, manageMenu(ctx.S, isOwner(u))); }
     if (d.startsWith('tb:')) { const err = await commit(ctx, st => { st.tables.n = Math.min(16, Math.max(1, st.tables.n + (d === 'tb:+' ? 1 : -1))); }, 'Количество столов'); return send(chat, err || `Столов: ${ctx.S.tables.n}.`, manageMenu(ctx.S, isOwner(u))); }
     if (d === 'stats') return send(chat, await statsText());
-    if (d === 'add') return ask(chat, `${ASK_ADD} Ответьте на это сообщение: название, @ник, телефон. Через запятую, ник и телефон можно пропустить.\nНапример: Пивные короли, @ivan_petrov, +7 999 123-45-67`, 'Название, @ник, телефон');
+    if (d === 'add') return ask(chat, `${ASK_ADD} Ответьте на это сообщение: название, @ник или имя, телефон. Через запятую, всё, кроме названия, можно пропустить.\nНапример: Пивные короли, @ivan_petrov, +7 999 123-45-67`, 'Название, @ник или имя, телефон');
     if (d === 'csv') {
       const { csv, n } = await buildCsv();
       const fd = new FormData();
@@ -709,7 +710,7 @@ export function createBot(env) {
     if (d === 'teams') {
       const started = Object.keys(S.res).length > 0;
       const list = S.teams.map((t, i) => [t, i]).filter(([t]) => t);
-      const capOf = t => { const ms = Object.keys(ctx.P).filter(k => ctx.P[k].team === t), c = ms.find(k => ctx.P[k].role !== 'm'); return (c && ctx.P[c].user ? ' · @' + ctx.P[c].user : '') + (c && ctx.P[c].phone ? ' · ' + ctx.P[c].phone : '') + (ms.length > 1 ? ` +${ms.length - (c ? 1 : 0)}` : ''); };
+      const capOf = t => { const ms = Object.keys(ctx.P).filter(k => ctx.P[k].team === t), c = ms.find(k => ctx.P[k].role !== 'm'); return (c && ctx.P[c].name ? ' · ' + ctx.P[c].name : '') + (c && ctx.P[c].user ? ' · @' + ctx.P[c].user : '') + (c && ctx.P[c].phone ? ' · ' + ctx.P[c].phone : '') + (ms.length > 1 ? ` +${ms.length - (c ? 1 : 0)}` : ''); };
       const txt = `${B('Команды')} (${list.length})\n` + (list.map(([t], k) => `${k + 1}. ${esc(t)}${esc(capOf(t))}`).join('\n') || 'пока никого');
       if (started || !list.length) return send(chat, txt);
       const btns = list.map(([t, i]) => [{ text: '❌ ' + t, callback_data: 'rm?' + i }]);
