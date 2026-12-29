@@ -290,9 +290,21 @@ export function createBot(env) {
     if (!old.ok && old.status !== 404) throw new Error(`GitHub ${old.status} при чтении komandy.csv`);
     const j = old.ok ? await old.json() : null;
     const content = toB64(enc8.encode(csv));
-    if (j && j.content.replace(/\s/g, '') === content) return;
+    const done = { url, headers, content, n: rows.length - 1 };
+    if (j && j.content.replace(/\s/g, '') === content) return done;
     const w = await fetch(url + '/contents/komandy.csv', { method: 'PUT', headers, body: JSON.stringify({ message: 'Резервный список команд', content, sha: j?.sha }) });
     if (!w.ok) throw new Error(`GitHub ${w.status} при записи komandy.csv`);
+    return done;
+  }
+  // Перед полной очисткой: свежий список откладывается в архив отдельным файлом, komandy.csv начнётся заново.
+  async function archiveTeams() {
+    const { url, headers, content, n } = await backupTeams();
+    if (!n) return null;
+    const stamp = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Moscow' }).replace(' ', '_').replace(/:/g, '-');
+    const path = `arhiv/komandy-${stamp}.csv`;
+    const w = await fetch(`${url}/contents/${path}`, { method: 'PUT', headers, body: JSON.stringify({ message: 'Архив списка команд перед очисткой', content }) });
+    if (!w.ok) throw new Error(`GitHub ${w.status} при записи ${path}`);
+    return path;
   }
 
   // ---------- сетка ----------
@@ -629,13 +641,16 @@ export function createBot(env) {
     if (d === 'stats') return send(chat, await statsText());
     if (d === 'wipe?' && isOwner(u)) return send(chat, '🧹 Очистить турнир полностью?\nУдалятся все команды, результаты, столы, капитаны и статистика бота. Регистрация откроется заново. Название и число столов останутся.', inline([[{ text: '🧹 Да, очистить всё', callback_data: 'wipe!' }, { text: 'Нет', callback_data: 'noop' }]]));
     if (d === 'wipe!' && isOwner(u)) {
+      let saved;
+      try { saved = await archiveTeams(); }
+      catch (e) { trackError('архив', e); return send(chat, `Не стал очищать: не получилось сохранить список команд (${esc(e.message)}).`); }
       const err = await commit(ctx, st => { const b = blank(); st.teams = b.teams; st.res = {}; st.renamed = {}; st.tables.on = {}; st.regOpen = true; st.drawn = false; }, 'Полная очистка турнира (бот)');
       if (err) return send(chat, err);
       ctx.P = await changePlayers(P => { for (const k of Object.keys(P)) delete P[k]; }, 'Капитаны: полная очистка');
       log('очистка', u.username);
       PENDING.n = 0; PENDING.kinds = {}; PENDING.users = {}; PENDING.errors = [];
       try { const { sha } = await readStats(); await writeStats(blankStats(), sha); } catch (e) { log('статистика', e.message); }
-      return send(chat, '🧹 Готово: сетка пустая, регистрация открыта.', manageMenu(ctx.S, true));
+      return send(chat, '🧹 Готово: сетка пустая, регистрация открыта.' + (saved ? `\nПрежний список сохранён: ${esc(saved)}` : ''), manageMenu(ctx.S, true));
     }
     if (d === 'draw?') {
       const n = S.teams.filter(Boolean).length;
