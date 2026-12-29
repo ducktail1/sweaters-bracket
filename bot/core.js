@@ -262,6 +262,39 @@ export function createBot(env) {
     return { why: why.replace(/^ · /, '') };
   }
 
+  // ---------- резервный список команд ----------
+  // Открытая таблица с контактами пишется ТОЛЬКО в приватный репозиторий: если он не приватный, ничего не выгружаем.
+  const BACKUP_REPO = env.BACKUP_REPO || `${OWNER}/sweaters-private`;
+  async function backupTeams() {
+    const url = `https://api.github.com/repos/${BACKUP_REPO}`;
+    const headers = { Authorization: 'Bearer ' + GH, Accept: 'application/vnd.github+json', 'User-Agent': 'sweaters-bracket-bot' };
+    const repo = await fetch(url, { headers });
+    if (!repo.ok) throw new Error(`GitHub ${repo.status}: нет доступа к ${BACKUP_REPO}`);
+    if ((await repo.json()).private !== true) throw new Error(`${BACKUP_REPO} не приватный, список не выгружен`);
+
+    const { S } = await loadBracket();
+    const f = await readFile('players.enc');
+    const P = withTeams(S, f.text ? await decP(f.text) : {}); // не расшифровалось — ошибка, старую копию не затираем
+    // Excel считает формулой всё, что начинается с = + - @, поэтому такое экранируем.
+    const cell = v => { let t = String(v ?? ''); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
+    const phone = p => String(p?.phone || '').replace(/^\+/, '').replace(/^7(\d{3})(\d{3})(\d{2})(\d{2})$/, '7 $1 $2-$3-$4');
+    const rows = [['№', 'Команда', 'Ник капитана', 'Телефон капитана', 'Ник напарника']];
+    S.teams.filter(Boolean).forEach((team, i) => {
+      const ids = Object.keys(P).filter(k => P[k].team === team);
+      const cap = P[ids.find(k => P[k].role !== 'm')], mate = P[ids.find(k => P[k].role === 'm')];
+      rows.push([i + 1, team, cap?.user, phone(cap), mate?.user]);
+    });
+    const csv = '\uFEFF' + rows.map(r => r.map(cell).join(';')).join('\r\n') + '\r\n';
+
+    const old = await fetch(url + '/contents/komandy.csv?t=' + Date.now(), { headers });
+    if (!old.ok && old.status !== 404) throw new Error(`GitHub ${old.status} при чтении komandy.csv`);
+    const j = old.ok ? await old.json() : null;
+    const content = toB64(enc8.encode(csv));
+    if (j && j.content.replace(/\s/g, '') === content) return;
+    const w = await fetch(url + '/contents/komandy.csv', { method: 'PUT', headers, body: JSON.stringify({ message: 'Резервный список команд', content, sha: j?.sha }) });
+    if (!w.ok) throw new Error(`GitHub ${w.status} при записи komandy.csv`);
+  }
+
   // ---------- сетка ----------
   async function loadBracket() { const f = await readFile('bracket.json'); return { S: clean(f.text ? JSON.parse(f.text) : null), sha: f.sha }; }
 
@@ -690,6 +723,7 @@ export function createBot(env) {
         if (serialize(probe) !== serialize(S)) await commit({}, () => {}, 'Очередь: рассадка по столам');
         else await announce(S);
       } catch (e) { log('sync', e.message); trackError('рассылка', e); }
+      try { await backupTeams(); } catch (e) { log('резервный список', e.message); }
       await flushStats();
     },
     // Подключить вебхук к адресу воркера.
