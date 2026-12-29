@@ -98,7 +98,7 @@ export function createBot(env) {
 
   // ---------- статистика ----------
   const STATS_KINDS = { '📝 Регистрация': 'Регистрация', '/register': 'Регистрация', '🏆 Сетка': 'Сетка', '/bracket': 'Сетка', '⏳ Очередь': 'Очередь', '/queue': 'Очередь',
-    '👥 Моя команда': 'Моя команда', '/team': 'Моя команда', '/start': 'Старт', '/menu': 'Старт', '✏️ Результат': 'Админ: результат', '📋 Таблица': 'Админ: таблица', '⚙️ Управление': 'Админ: управление' };
+    '👥 Моя команда': 'Моя команда', '/team': 'Моя команда', '🆘 Поддержка': 'Поддержка', '/support': 'Поддержка', '/start': 'Старт', '/menu': 'Старт', '✏️ Результат': 'Админ: результат', '📋 Таблица': 'Админ: таблица', '⚙️ Управление': 'Админ: управление' };
   function kindOf(up) {
     const t = (up.message?.text || '').trim();
     if (up.message?.contact) return 'Телефон';
@@ -477,11 +477,17 @@ export function createBot(env) {
     return t;
   }
 
+  // ---------- поддержка ----------
+  // Ник поддержки: переменная SUPPORT_NICK, а если её нет — владелец (первый в ADMINS).
+  const SUPPORT = String(env.SUPPORT_NICK || OWNER_NICK).replace(/^@/, '');
+  const supportMessage = chat => send(chat, `Если возникли проблемы, обратитесь в поддержку: @${esc(SUPPORT)}`, inline([[{ text: '✉️ Написать в поддержку', url: `https://t.me/${SUPPORT}` }]]));
+
   // ---------- клавиатуры ----------
   const isAdmin = u => !!u?.username && ADMINS.has(u.username.toLowerCase());
   const isOwner = u => !!OWNER_NICK && u?.username?.toLowerCase() === OWNER_NICK;
   function keyboard(u) {
     const rows = [[{ text: '📝 Регистрация' }, { text: '🏆 Сетка' }], [{ text: '⏳ Очередь' }, { text: '👥 Моя команда' }]];
+    if (SUPPORT) rows.push([{ text: '🆘 Поддержка' }]);
     if (isAdmin(u)) rows.push([{ text: '✏️ Результат' }, { text: '📋 Таблица' }, { text: '⚙️ Управление' }]);
     return { reply_markup: { keyboard: rows, resize_keyboard: true, is_persistent: true } };
   }
@@ -769,6 +775,8 @@ export function createBot(env) {
     // Одно обновление от Telegram (вебхук).
     async handleUpdate(up) {
       await track(up).catch(() => {});
+      const t = (up.message?.text || '').trim();
+      if (SUPPORT && up.message?.chat.type === 'private' && (t === '🆘 Поддержка' || t === '/support')) { await supportMessage(up.message.chat.id); return flushStats(); }
       try {
         const { S, sha } = await loadBracket(), ctx = { S, sha, P: withTeams(S, (await loadPlayers()).P) };
         const from = up.message?.from || up.callback_query?.from;
@@ -779,7 +787,7 @@ export function createBot(env) {
         log('ошибка', e.stack || e.message);
         trackError('бот', e);
         const c = up.message?.chat.id || up.callback_query?.message?.chat.id;
-        if (c) await send(c, 'Что-то пошло не так, попробуйте ещё раз.');
+        if (c) await send(c, 'Что-то пошло не так, попробуйте ещё раз.' + (SUPPORT ? ` Если не помогает, напишите в поддержку: @${esc(SUPPORT)}` : ''));
       }
       await flushStats();
     },
@@ -799,7 +807,7 @@ export function createBot(env) {
       const hook = await tg('setWebhook', { url, secret_token: await webhookSecret(TOKEN), allowed_updates: ['message', 'callback_query'], drop_pending_updates: false });
       await tg('setMyCommands', { commands: [
         { command: 'start', description: 'Меню' }, { command: 'register', description: 'Зарегистрировать команду' },
-        { command: 'bracket', description: 'Турнирная сетка' }, { command: 'queue', description: 'Очередь и столы' }, { command: 'team', description: 'Моя команда' }] });
+        { command: 'bracket', description: 'Турнирная сетка' }, { command: 'queue', description: 'Очередь и столы' }, { command: 'team', description: 'Моя команда' }, { command: 'support', description: 'Поддержка' }] });
       const me = await tg('getMe', {});
       return { ok: !!hook, bot: me?.username, webhook: url, repo: `${REPO}@${BRANCH}`, admins: [...ADMINS] };
     }
