@@ -21,6 +21,7 @@ const hex = u8 => [...u8].map(b => b.toString(16).padStart(2, '0')).join('');
 // Подсказки в ответах «force reply»: по ним бот понимает, на какой вопрос ему ответили.
 const ASK_REG = 'Как называется ваша команда?';
 const ASK_RENAME = 'Новое название команды?';
+const ASK_ADD = 'Добавить команду.';
 
 export async function webhookSecret(token) { return hex(await sha256('hook:' + token)).slice(0, 48); }
 
@@ -491,7 +492,7 @@ export function createBot(env) {
       [{ text: `🎲 Жеребьёвка (${n} команд)`, callback_data: 'draw?' }],
       [{ text: '➖', callback_data: 'tb:-' }, { text: `Столов: ${S.tables.n}`, callback_data: 'noop' }, { text: '➕', callback_data: 'tb:+' }],
       [{ text: started ? '👥 Команды' : '👥 Команды (удалить)', callback_data: 'teams' }, { text: '📊 Статистика', callback_data: 'stats' }],
-      [{ text: '📄 Список команд (файл)', callback_data: 'csv' }],
+      [{ text: '➕ Добавить команду', callback_data: 'add' }, { text: '📄 Список команд (файл)', callback_data: 'csv' }],
       ...(owner ? [[{ text: '🧹 Очистить всё', callback_data: 'wipe?' }]] : [])
     ]);
   }
@@ -512,6 +513,7 @@ export function createBot(env) {
     const asked = msg.reply_to_message?.from?.is_bot ? msg.reply_to_message.text || '' : '';
 
     if (asked.startsWith(ASK_RENAME)) return send(chat, 'Переименовать команду можно через организаторов.');
+    if (admin && asked.startsWith(ASK_ADD)) return adminAdd(u, chat, text, ctx);
     if (asked.startsWith(ASK_REG)) return onTeamName(u, chat, text, false, ctx);
     // Телефон: кнопка «Отправить мой номер» или номер текстом — только от капитана.
     if (msg.contact && isCap(P, uid)) return savePhone(u, chat, msg.contact.phone_number, ctx);
@@ -550,6 +552,26 @@ export function createBot(env) {
     if (admin && (text === '📋 Таблица' || text === '/table')) return send(chat, tableText(S), inline([[{ text: 'Открыть сетку', url: PAGE_URL }]]));
     if (admin && (text === '⚙️ Управление' || text === '/admin')) return send(chat, `Регистрация ${S.regOpen ? 'открыта' : 'закрыта'}. Команд: ${S.teams.filter(Boolean).length}.`, manageMenu(S, isOwner(u)));
     return send(chat, 'Выберите действие на клавиатуре внизу.', keyboard(u));
+  }
+
+  // Админ заводит команду за капитана: «название, @ник, телефон». Чата с капитаном нет, поэтому ключ site:<название>.
+  async function adminAdd(u, chat, text, ctx) {
+    const [first = '', ...rest] = text.split(/[,;\n]/).map(x => x.trim());
+    const name = first.replace(/\s+/g, ' ');
+    const again = why => ask(chat, `${ASK_ADD} ${why} Ответьте на это сообщение: название, @ник, телефон.`, 'Название, @ник, телефон');
+    if (name.startsWith('/')) return again('Название не может начинаться с /.');
+    let nickname = '', phone = '';
+    for (const part of rest.filter(Boolean)) {
+      if (/^@[A-Za-z0-9_]{4,32}$/.test(part)) nickname = part.slice(1);
+      else if (/^\+?[\d\s()\-]+$/.test(part) && normPhone(part)) phone = normPhone(part);
+      else return again(`Не понял «${esc(part)}»: ник пишется с @, телефон цифрами.`);
+    }
+    const op = { type: 'add', name };
+    const err = await commit(ctx, st => applyOp(st, op), st => `Регистрация: ${name} (бот, админ)`);
+    if (err) return send(chat, err, keyboard(u));
+    ctx.P = await changePlayers(P => { delete P['site:' + name]; if (nickname || phone) P['site:' + name] = { team: name, user: nickname, ...(phone && { phone }) }; }, 'Админ: добавил команду');
+    return send(chat, `✅ Команда ${B(name)} добавлена.` + (nickname ? `\nНик: @${esc(nickname)}` : '') + (phone ? `\nТелефон: ${esc(phone)}` : '') + '\nОповещения капитану бот присылать не будет.',
+      inline([[{ text: '➕ Добавить ещё', callback_data: 'add' }]]));
   }
 
   async function onTeamName(u, chat, name, rename, ctx) {
@@ -649,6 +671,7 @@ export function createBot(env) {
     if (d === 'reg') { const err = await commit(ctx, st => { st.regOpen = !st.regOpen; if (st.regOpen) st.drawn = false; }, 'Регистрация: переключение'); return send(chat, err || `Регистрация ${ctx.S.regOpen ? 'открыта' : 'закрыта'}.`, manageMenu(ctx.S, isOwner(u))); }
     if (d.startsWith('tb:')) { const err = await commit(ctx, st => { st.tables.n = Math.min(16, Math.max(1, st.tables.n + (d === 'tb:+' ? 1 : -1))); }, 'Количество столов'); return send(chat, err || `Столов: ${ctx.S.tables.n}.`, manageMenu(ctx.S, isOwner(u))); }
     if (d === 'stats') return send(chat, await statsText());
+    if (d === 'add') return ask(chat, `${ASK_ADD} Ответьте на это сообщение: название, @ник, телефон. Через запятую, ник и телефон можно пропустить.\nНапример: Пивные короли, @ivan_petrov, +7 999 123-45-67`, 'Название, @ник, телефон');
     if (d === 'csv') {
       const { csv, n } = await buildCsv();
       const fd = new FormData();
