@@ -1,9 +1,32 @@
 // Общая логика сетки: используется страницей и скриптом оповещений.
-export const ROUNDS = ['1/16 финала', '1/8 финала', 'Четвертьфинал', 'Полуфинал', 'Финал'];
-export const R = ROUNDS.length;
+// Размер сетки (32, 64 или 128 мест) зависит от числа команд: S.teams.length и есть размер.
+export const MIN_TEAMS = 32, MAX_TEAMS = 128;
+const NAMES = ['1/64 финала', '1/32 финала', '1/16 финала', '1/8 финала', 'Четвертьфинал', 'Полуфинал', 'Финал'];
+export const sizeFor = n => (n <= 32 ? 32 : n <= 64 ? 64 : 128);
+export const rounds = S => NAMES.slice(-Math.log2(S.teams.length));
+export const finalId = S => rounds(S).length - 1 + '-0';
+export const semiIds = S => [rounds(S).length - 2 + '-0', rounds(S).length - 2 + '-1'];
+
+// Подгоняет массив мест под нужный размер. compact — сдвинуть команды к началу (пока не было жеребьёвки).
+export function fit(teams, compact = false) {
+  const l = compact ? teams.filter(t => t.trim()) : teams;
+  let last = l.length - 1;
+  while (last >= 0 && !l[last].trim()) last--;
+  return Array.from({ length: sizeFor(last + 1) }, (_, i) => l[i] || '');
+}
+
+// Занимает свободное место; если все заняты, сетка растёт. false — мест нет совсем.
+export function addTeam(st, name) {
+  let i = st.teams.findIndex(t => !t);
+  if (i < 0) i = st.teams.length;
+  if (i >= MAX_TEAMS) return false;
+  st.teams[i] = name;
+  st.teams = fit(st.teams);
+  return true;
+}
 
 export function blank() {
-  return { title: 'Турнирная сетка', teams: Array(32).fill(''), res: {}, regOpen: true, drawn: false, tables: { n: 4, on: {} }, renamed: {} };
+  return { title: 'Турнирная сетка', teams: Array(MIN_TEAMS).fill(''), res: {}, regOpen: true, drawn: false, tables: { n: 4, on: {} }, renamed: {} };
 }
 
 const num = v => (v === '' || v == null || isNaN(+v) ? null : Math.max(0, Math.floor(+v)));
@@ -12,7 +35,7 @@ export function clean(x) {
   const o = blank();
   if (!x || typeof x !== 'object') return o;
   if (typeof x.title === 'string') o.title = x.title.slice(0, 80);
-  if (Array.isArray(x.teams)) o.teams = Array.from({ length: 32 }, (_, i) => (typeof x.teams[i] === 'string' ? x.teams[i].slice(0, 60) : ''));
+  if (Array.isArray(x.teams)) o.teams = Array.from({ length: Math.min(MAX_TEAMS, x.teams.length) }, (_, i) => (typeof x.teams[i] === 'string' ? x.teams[i].slice(0, 60) : ''));
   if (typeof x.regOpen === 'boolean') o.regOpen = x.regOpen;
   // Прошла ли жеребьёвка. До неё состав и число команд видит только организатор. В старых файлах поля нет: закрыта регистрация = жеребьёвка была.
   o.drawn = typeof x.drawn === 'boolean' ? x.drawn : !o.regOpen;
@@ -29,6 +52,7 @@ export function clean(x) {
       const r = x.res[k];
       if (/^(\d-\d+|3rd)$/.test(k) && r && typeof r === 'object') o.res[k] = { a: num(r.a), b: num(r.b), w: r.w === 0 || r.w === 1 ? r.w : null };
     }
+  o.teams = fit(o.teams, !o.drawn && !Object.keys(o.res).length);
   return o;
 }
 
@@ -56,11 +80,11 @@ function mk(S, id, A, B, first) {
   return m;
 }
 
-// Все матчи: ключ "раунд-номер" (0-0 … 4-0) и "3rd".
+// Все матчи: ключ "раунд-номер" (0-0 … финал) и "3rd".
 export function compute(S) {
-  const M = {};
+  const M = {}, R = rounds(S).length;
   for (let r = 0; r < R; r++) {
-    const n = 16 >> r;
+    const n = S.teams.length >> (r + 1);
     for (let i = 0; i < n; i++) {
       const id = r + '-' + i;
       let A, B;
@@ -69,15 +93,16 @@ export function compute(S) {
       M[id] = mk(S, id, A, B, r === 0);
     }
   }
-  M['3rd'] = mk(S, '3rd', M['3-0'].lose, M['3-1'].lose, false);
+  const [s1, s2] = semiIds(S);
+  M['3rd'] = mk(S, '3rd', M[s1].lose, M[s2].lose, false);
   return M;
 }
 
-export const roundName = id => (id === '3rd' ? 'Матч за 3-е место' : ROUNDS[+id[0]]);
+export const roundName = (S, id) => (id === '3rd' ? 'Матч за 3-е место' : rounds(S)[+id.split('-')[0]]);
 
 // Следующий матч, куда попадает победитель матча id.
-export function nextId(id) {
-  if (id === '3rd' || id === '4-0') return null;
+export function nextId(S, id) {
+  if (id === '3rd' || id === finalId(S)) return null;
   const [r, i] = id.split('-').map(Number);
   return r + 1 + '-' + (i >> 1);
 }
@@ -85,7 +110,7 @@ export function nextId(id) {
 // Сохраняем так, чтобы каждая команда и каждый результат были на своей строке (читаемая история в гите).
 export function serialize(S) {
   const keys = Object.keys(S.res).sort((x, y) => {
-    const k = s => (s === '3rd' ? 3.5 : +s.split('-')[0]) * 100 + (s === '3rd' ? 0 : +s.split('-')[1]);
+    const k = s => (s === '3rd' ? rounds(S).length - 1.5 : +s.split('-')[0]) * 100 + (s === '3rd' ? 0 : +s.split('-')[1]);
     return k(x) - k(y);
   });
   const res = keys.map(k => '    ' + JSON.stringify(k) + ': ' + JSON.stringify(S.res[k])).join(',\n');
@@ -98,16 +123,16 @@ export function serialize(S) {
 }
 
 // Порядок игры: раунд за раундом, матч за 3-е место перед финалом.
-export const ORDER = (() => {
+export function order(S) {
   const o = [];
-  for (let r = 0; r < R - 1; r++) for (let i = 0; i < 16 >> r; i++) o.push(r + '-' + i);
-  return [...o, '3rd', '4-0'];
-})();
+  for (let r = 0; r < rounds(S).length - 1; r++) for (let i = 0; i < S.teams.length >> (r + 1); i++) o.push(r + '-' + i);
+  return [...o, '3rd', finalId(S)];
+}
 
 // Матчи, которые можно играть сейчас и которые ещё не на столе.
 export function queue(S, M = compute(S)) {
   const busy = new Set(Object.values(S.tables.on));
-  return ORDER.filter(id => M[id].ready && M[id].wi == null && !busy.has(id));
+  return order(S).filter(id => M[id].ready && M[id].wi == null && !busy.has(id));
 }
 
 // Освобождает столы с сыгранными матчами и сажает следующих из очереди. Возвращает [[стол, матч], …] новых.
@@ -124,13 +149,14 @@ export function tableOf(S, id) { for (const k in S.tables.on) if (S.tables.on[k]
 
 // Пустые места равномерно: сначала по одной команде в каждую пару, потом вторые.
 export function draw(names) {
-  const l = names.map(x => x.trim()).filter(Boolean).slice(0, 32);
+  const l = names.map(x => x.trim()).filter(Boolean).slice(0, MAX_TEAMS);
   for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
   // Пары заполняются вразброс (0, 8, 4, 12, …), чтобы команды и пропуски делились поровну между половинами сетки.
-  const rev = p => ((p & 1) << 3) | ((p & 2) << 1) | ((p & 4) >> 1) | ((p & 8) >> 3);
-  const out = Array(32).fill(''); let k = 0;
-  for (let p = 0; p < 16 && k < l.length; p++) out[2 * rev(p)] = l[k++];
-  for (let p = 0; p < 16 && k < l.length; p++) out[2 * rev(p) + 1] = l[k++];
+  const size = sizeFor(l.length), pairs = size / 2, bits = Math.log2(pairs);
+  const rev = p => { let r = 0; for (let b = 0; b < bits; b++) r |= ((p >> b) & 1) << (bits - 1 - b); return r; };
+  const out = Array(size).fill(''); let k = 0;
+  for (let p = 0; p < pairs && k < l.length; p++) out[2 * rev(p)] = l[k++];
+  for (let p = 0; p < pairs && k < l.length; p++) out[2 * rev(p) + 1] = l[k++];
   return out;
 }
 
@@ -152,8 +178,8 @@ export function applyOp(st, op) {
     return null;
   }
   if (op.type === 'teams') {
-    const teams = Array.from({ length: 32 }, (_, i) => String(op.teams?.[i] ?? '').trim().slice(0, 60));
-    if (teams.some((x, i) => x !== st.teams[i])) { st.res = {}; st.tables.on = {}; }
+    const teams = fit(Array.from({ length: MAX_TEAMS }, (_, i) => String(op.teams?.[i] ?? '').trim().slice(0, 60)));
+    if (teams.length !== st.teams.length || teams.some((x, i) => x !== st.teams[i])) { st.res = {}; st.tables.on = {}; }
     st.teams = teams;
     st.title = String(op.title || '').trim().slice(0, 80) || 'Турнирная сетка';
     if (op.close !== false) { st.regOpen = false; st.drawn = true; }
@@ -164,9 +190,7 @@ export function applyOp(st, op) {
     if (name.length < 2 || name.length > 40) return 'Название от 2 до 40 символов';
     if (!st.regOpen || Object.keys(st.res).length) return 'Жеребьёвка уже прошла. Добавьте команду через «Команды и жеребьёвка».';
     if (st.teams.some(t => t && t.toLowerCase() === name.toLowerCase())) return 'Такая команда уже есть';
-    const i = st.teams.findIndex(t => !t);
-    if (i < 0) return 'Все 32 места заняты';
-    st.teams[i] = name;
+    if (!addTeam(st, name)) return `Все ${MAX_TEAMS} мест заняты`;
     return null;
   }
   if (op.type === 'rename') {
@@ -202,8 +226,8 @@ export function applyOp(st, op) {
   return 'Неизвестное действие';
 }
 
-export function opMessage(op) {
-  if (op.type === 'result') return `${roundName(op.id)}: ${op.val ? 'победа ' + (op.val.w ? op.B : op.A) : 'результат стёрт'} (${op.A} — ${op.B}, сайт)`;
+export function opMessage(op, S) {
+  if (op.type === 'result') return `${roundName(S, op.id)}: ${op.val ? 'победа ' + (op.val.w ? op.B : op.A) : 'результат стёрт'} (${op.A} — ${op.B}, сайт)`;
   if (op.type === 'teams') return 'Команды и жеребьёвка (сайт)';
   if (op.type === 'add') return `Регистрация: ${op.name} (сайт)`;
   if (op.type === 'tables') return `Столов: ${op.n} (сайт)`;
