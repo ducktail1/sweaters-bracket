@@ -66,9 +66,9 @@
     "t76876",
     ""
   ],
-  "regOpen": false,
-  "drawn": true,
-  "tables": {"n":5,"on":{"1":"0-0","2":"0-2","3":"0-4","4":"0-8","5":"0-12"}},
+  "regOpen": true,
+  "drawn": false,
+  "tables": {"n":5,"on":{}},
   "renamed": {},
   "res": {}
 }
