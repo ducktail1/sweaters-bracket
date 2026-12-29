@@ -1,4 +1,4 @@
-import { blank, clean, compute, serialize, ROUNDS, roundName, queue, tableOf, draw, assign, applyOp, opMessage } from './bracket.js?v=24';
+import { blank, clean, compute, serialize, rounds, finalId, roundName, queue, tableOf, draw, assign, applyOp, opMessage, sizeFor, MAX_TEAMS } from './bracket.js?v=25';
 
 const FILE = 'bracket.json';
 const TK = 'sweaters-bracket-password';
@@ -44,24 +44,30 @@ const LC = 'sweaters-bracket-live-closed'; // свёрнут ли блок ст�
 
 function render() {
   // До жеребьёвки зрители видят пустую сетку: кто и сколько зарегистрировалось, знает только организатор.
-  M = compute(S.drawn || token ? S : { ...S, teams: Array(32).fill(''), res: {} }); QN = queue(S, M).slice(0, S.tables.n); // метим только ближайшие: по одному на каждый стол
+  const V = S.drawn || token ? S : blank(), names = rounds(V), R = names.length, size = V.teams.length;
+  M = compute(V.teams === S.teams ? S : { ...S, teams: V.teams, res: {} }); QN = queue(S, M).slice(0, S.tables.n); // метим только ближайшие: по одному на каждый стол
   $('ttl').textContent = S.title || 'Турнирная сетка';
   document.title = (S.title || 'Турнирная сетка') + ' · The Sweaters';
   let h = '';
-  for (let r = 0; r < ROUNDS.length - 1; r++) {
-    const n = 16 >> r; let done = 0;
+  for (let r = 0; r < R - 1; r++) {
+    const n = size >> (r + 1); let done = 0;
     for (let i = 0; i < n; i++) if (M[r + '-' + i].wi != null) done++;
-    h += `<div><div class="rh">${ROUNDS[r]}<span>${done} из ${n}</span></div><div class="col${r === 0 ? ' first' : ''}">`;
-    for (let i = 0; i < n; i++) h += `<div class="slot">${box(M[r + '-' + i], ROUNDS[r] + ' ' + (i + 1))}</div>`;
+    h += `<div><div class="rh">${names[r]}<span>${done} из ${n}</span></div><div class="col${r === 0 ? ' first' : ''}">`;
+    for (let i = 0; i < n; i++) h += `<div class="slot">${box(M[r + '-' + i], names[r] + ' ' + (i + 1))}</div>`;
     h += '</div></div>';
   }
-  const f = M['4-0'], t = M['3rd'];
+  const f = M[finalId(V)], t = M['3rd'];
   h += `<div><div class="rh">Финал</div><div class="col last side" style="justify-content:center">
     <div class="final">${box(f, 'Финал')}</div>
     <div class="cup"><div class="lbl">Чемпион</div><div class="nm">${f.win ? esc(f.win) : '—'}</div></div>
     <div><div class="rh" style="font-size:14px">За 3-е место</div>${box(t, 'Матч за 3-е место')}</div>
     ${t.win ? `<div class="cup" style="border-color:var(--line)"><div class="lbl">3-е место</div><div class="nm" style="font-size:18px">${esc(t.win)}</div></div>` : ''}
   </div></div>`;
+  // Ширина и высота сетки зависят от её размера.
+  $('rounds').style.setProperty('--cols', R - 1);
+  $('rounds').style.setProperty('--rows', size / 2);
+  $('rounds').dataset.base = (R - 1) * 238 + 228;
+  $('sub').textContent = 'Moscow Beer Pong Club' + (S.drawn || token ? ` · сетка на ${size} команды` : '').replace('128 команды', '128 команд');
   $('rounds').innerHTML = h;
   // Все столы по номерам: кто играет или «свободен». Пока идёт регистрация — только организатору.
   const nx = S.drawn ? QN : []; // следующих столько же, сколько столов
@@ -93,10 +99,11 @@ function render() {
 }
 function status(msg, kind) {
   let cur = null;
-  for (let r = 0; r < ROUNDS.length && cur == null; r++) for (let i = 0; i < (16 >> r); i++) { const m = M[r + '-' + i]; if (m.ready && m.wi == null) { cur = r; break; } }
-  const f = M['4-0'];
+  const V = S.drawn || token ? S : blank(), names = rounds(V);
+  for (let r = 0; r < names.length && cur == null; r++) for (let i = 0; i < (V.teams.length >> (r + 1)); i++) { const m = M[r + '-' + i]; if (m.ready && m.wi == null) { cur = r; break; } }
+  const f = M[finalId(V)];
   $('dot').className = 'sync' + (kind === 'busy' ? ' busy' : kind === 'off' || !loaded ? ' off' : '');
-  $('stText').innerHTML = msg ? esc(msg) : !S.drawn ? (S.regOpen ? 'Идёт регистрация.' : 'Регистрация закрыта.') + (token ? ` Команд: <b>${S.teams.filter(Boolean).length} из 32</b>.` : '') + ' Пары появятся после жеребьёвки.' : f?.win ? '<b>Турнир завершён.</b>' : cur != null ? `Сейчас идёт: <b>${ROUNDS[cur]}</b>` : '';
+  $('stText').innerHTML = msg ? esc(msg) : !S.drawn ? (S.regOpen ? 'Идёт регистрация.' : 'Регистрация закрыта.') + (token ? ` Команд: <b>${S.teams.filter(Boolean).length}</b>, сетка на ${sizeFor(S.teams.filter(Boolean).length)}.` : '') + ' Пары появятся после жеребьёвки.' : f?.win ? '<b>Турнир завершён.</b>' : cur != null ? `Сейчас идёт: <b>${names[cur]}</b>` : '';
 }
 
 // ---------- чтение ----------
@@ -152,7 +159,7 @@ async function ghCommit(op) {
     const st = clean(text ? JSON.parse(text) : null);
     const err = applyOp(st, op); if (err) throw new Error(err);
     assign(st);
-    if (await ghWrite(FILE, serialize(st), sha, opMessage(op))) return { state: st };
+    if (await ghWrite(FILE, serialize(st), sha, opMessage(op, st))) return { state: st };
   }
   throw new Error('Кто-то сохраняет одновременно, попробуйте ещё раз');
 }
@@ -203,7 +210,7 @@ let cur = null;
 $('rounds').addEventListener('click', e => {
   const b = e.target.closest('button.m'); if (!b || !token || busy) return;
   cur = M[b.dataset.id]; if (!cur) return;
-  $('mTitle').textContent = roundName(cur.id);
+  $('mTitle').textContent = roundName(S, cur.id);
   $('pA').textContent = cur.A; $('pB').textContent = cur.B;
   $('w0').classList.toggle('on', cur.wi === 0); $('w1').classList.toggle('on', cur.wi === 1);
   $('mClear').hidden = cur.wi == null;
@@ -227,7 +234,9 @@ $('fM').addEventListener('submit', e => e.preventDefault());
 // ---------- команды ----------
 function countT() {
   const l = $('tList').value.split('\n');
-  $('tCount').textContent = `Команд: ${l.slice(0, 32).filter(x => x.trim()).length} из 32` + (l.slice(32).some(x => x.trim()) ? ' · строки после 32-й не войдут' : '');
+  const used = l.slice(0, MAX_TEAMS);
+  let last = used.length; while (last && !used[last - 1].trim()) last--;
+  $('tCount').textContent = `Команд: ${used.filter(x => x.trim()).length} · сетка на ${sizeFor(last)}` + (l.slice(MAX_TEAMS).some(x => x.trim()) ? ` · строки после ${MAX_TEAMS}-й не войдут` : '');
 }
 $('editTeams').onclick = () => { $('tName').value = S.title; $('tList').value = S.teams.join('\n').replace(/\n+$/, ''); $('tErr').textContent = ''; countT(); $('dlgT').showModal(); };
 $('tList').addEventListener('input', countT);
@@ -236,7 +245,7 @@ $('tShuffle').onclick = () => { $('tList').value = draw($('tList').value.split('
 $('fT').addEventListener('submit', async e => {
   e.preventDefault();
   const l = $('tList').value.split('\n');
-  const teams = Array.from({ length: 32 }, (_, i) => (l[i] || '').trim().slice(0, 60));
+  const teams = Array.from({ length: MAX_TEAMS }, (_, i) => (l[i] || '').trim().slice(0, 60));
   const title = $('tName').value.trim().slice(0, 80) || 'Турнирная сетка';
   const ok = await commit({ type: 'teams', title, teams });
   if (ok) $('dlgT').close(); else $('tErr').textContent = $('stText').textContent;
@@ -382,7 +391,7 @@ setInterval(pull, 20000);
 // а прокрутка сетки подгоняется так, чтобы картинка не сдвинулась.
 {
   const board = document.querySelector('.board'), zw = $('zw'), rounds = $('rounds'), R = $('zR');
-  const MIN = 25, MAX = 100, BASE = 1180; // BASE — минимальная ширина сетки (min-width в .rounds)
+  const MIN = 25, MAX = 100, base = () => +rounds.dataset.base || 1180; // минимальная ширина сетки, зависит от числа кругов
   const clamp = v => Math.min(MAX, Math.max(MIN, v));
   let z = clamp(+store.get('zoom') || 100), live = null; // live: {v, cx, cy, fx, fy} — жест в процессе
   const show = v => { R.value = Math.round(v); $('zV').textContent = Math.round(v) + '%'; };
@@ -390,7 +399,7 @@ setInterval(pull, 20000);
   const apply = () => {
     if (z >= 100) { zw.className = ''; zw.style.width = zw.style.height = rounds.style.width = rounds.style.transform = ''; return; }
     // Сначала высота обёртки, потом всё остальное: иначе на миг страница становится короче и браузер сбрасывает прокрутку.
-    const k = z / 100, w = Math.max(BASE, board.clientWidth / k);
+    const k = z / 100, w = Math.max(base(), board.clientWidth / k);
     zw.style.height = rounds.offsetHeight * k + 'px';
     zw.style.width = w * k + 'px';
     rounds.style.width = w + 'px';
@@ -429,7 +438,7 @@ setInterval(pull, 20000);
   R.addEventListener('change', commit);
   $('zOut').onclick = () => set(z - 10);
   $('zIn').onclick = () => set(z + 10);
-  $('zFit').onclick = () => { set(Math.floor(board.clientWidth / BASE * 100)); board.scrollLeft = board.scrollTop = 0; };
+  $('zFit').onclick = () => { set(Math.floor(board.clientWidth / base() * 100)); board.scrollLeft = board.scrollTop = 0; };
   let pinch = null;
   const mid = t => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
   const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
