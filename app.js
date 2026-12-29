@@ -190,6 +190,7 @@ async function send(op) {
   return ghCommit(op);
 }
 
+let phoneWarn = '';
 async function commit(op) {
   busy = true; status('Сохраняю…', 'busy');
   try {
@@ -198,6 +199,8 @@ async function commit(op) {
     if (op.type !== 'restore') { hist.push(before); if (hist.length > 30) hist.shift(); }
     if (j.state) S = clean(j.state);
     lastOk = Date.now(); render(); status('Сохранено');
+    // Запись напрямую в GitHub (бот недоступен) телефон не сохраняет: репозиторий публичный.
+    phoneWarn = op.phone ? (apiDown || !API_URL ? 'Телефон не сохранён: нет связи с ботом.' : j.warn || '') : '';
     return true;
   } catch (e) {
     if (/пароль|токен/i.test(e.message)) { token = null; ghToken = null; store.set(TK, null); render(); }
@@ -255,7 +258,7 @@ $('undo').onclick = async () => {
   const ok = await commit({ type: 'restore', state: p });
   if (ok) { hist.pop(); render(); }
 };
-$('addTeam').onclick = () => { $('aName').value = ''; $('aErr').textContent = `Свободно мест: ${S.teams.filter(t => !t).length}. Регистрация в боте останется открытой.`; $('dlgA').showModal(); $('aName').focus(); };
+$('addTeam').onclick = () => { $('aName').value = ''; $('aPhone').value = ''; $('aErr').textContent = `Свободно мест: ${S.teams.filter(t => !t).length}. Регистрация в боте останется открытой.`; $('dlgA').showModal(); $('aName').focus(); };
 // Количество столов
 document.addEventListener('click', e => { if (e.target.closest('#tablesBtn')) { $('tN').value = S.tables.n; $('tnErr').textContent = ''; preview(); $('dlgN').showModal(); $('tN').focus(); $('tN').select(); } });
 function preview() {
@@ -304,8 +307,9 @@ $('fA').addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('aName').value.replace(/\s+/g, ' ').trim();
   if (name.length < 2) return ($('aErr').textContent = 'Название от 2 до 40 символов.');
-  const ok = await commit({ type: 'add', name });
-  if (ok) { $('aName').value = ''; $('aErr').textContent = `Добавлена «${name}». Можно ввести следующую.`; $('aName').focus(); }
+  const phone = $('aPhone').value.trim();
+  const ok = await commit({ type: 'add', name, ...(phone && { phone }) });
+  if (ok) { $('aName').value = ''; $('aPhone').value = ''; $('aErr').textContent = `Добавлена «${name}». ${phoneWarn || 'Можно ввести следующую.'}`; $('aName').focus(); }
   else $('aErr').textContent = $('stText').textContent;
 });
 function fillMy() {

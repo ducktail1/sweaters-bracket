@@ -60,7 +60,9 @@ export function createBot(env) {
     return null;
   }
   // Telegram не принимает больше 4096 знаков: длинные списки (64–128 команд) режем по строкам, кнопки — под последней частью.
+  // Команды с сайта лежат в списке капитанов под ключом site:<название>: чата у них нет, писать туда некуда.
   async function send(chat, text, extra = {}) {
+    if (String(chat).startsWith('site:')) return null;
     const parts = [''];
     for (const line of String(text).split('\n')) {
       const last = parts.length - 1;
@@ -272,6 +274,10 @@ export function createBot(env) {
     if (!repo.ok) throw new Error(`GitHub ${repo.status}: нет доступа к ${BACKUP_REPO}`);
     if ((await repo.json()).private !== true) throw new Error(`${BACKUP_REPO} не приватный, список не выгружен`);
 
+    const { csv, n } = await buildCsv();
+    return saveCsv(url, headers, csv, n);
+  }
+  async function buildCsv() {
     const { S } = await loadBracket();
     const f = await readFile('players.enc');
     const P = withTeams(S, f.text ? await decP(f.text) : {}); // не расшифровалось — ошибка, старую копию не затираем
@@ -286,11 +292,14 @@ export function createBot(env) {
     });
     const csv = '\uFEFF' + rows.map(r => r.map(cell).join(';')).join('\r\n') + '\r\n';
 
+    return { csv, n: rows.length - 1 };
+  }
+  async function saveCsv(url, headers, csv, n) {
     const old = await fetch(url + '/contents/komandy.csv?t=' + Date.now(), { headers });
     if (!old.ok && old.status !== 404) throw new Error(`GitHub ${old.status} при чтении komandy.csv`);
     const j = old.ok ? await old.json() : null;
     const content = toB64(enc8.encode(csv));
-    const done = { url, headers, content, n: rows.length - 1 };
+    const done = { url, headers, content, n };
     if (j && j.content.replace(/\s/g, '') === content) return done;
     const w = await fetch(url + '/contents/komandy.csv', { method: 'PUT', headers, body: JSON.stringify({ message: 'Резервный список команд', content, sha: j?.sha }) });
     if (!w.ok) throw new Error(`GitHub ${w.status} при записи komandy.csv`);
@@ -482,6 +491,7 @@ export function createBot(env) {
       [{ text: `🎲 Жеребьёвка (${n} команд)`, callback_data: 'draw?' }],
       [{ text: '➖', callback_data: 'tb:-' }, { text: `Столов: ${S.tables.n}`, callback_data: 'noop' }, { text: '➕', callback_data: 'tb:+' }],
       [{ text: started ? '👥 Команды' : '👥 Команды (удалить)', callback_data: 'teams' }, { text: '📊 Статистика', callback_data: 'stats' }],
+      [{ text: '📄 Список команд (файл)', callback_data: 'csv' }],
       ...(owner ? [[{ text: '🧹 Очистить всё', callback_data: 'wipe?' }]] : [])
     ]);
   }
@@ -557,7 +567,7 @@ export function createBot(env) {
       if (!addTeam(st, name)) return 'Свободных мест нет 😔';
     }, old ? `Переименование: ${old} → ${name}` : `Регистрация: ${name}`);
     if (err) return send(chat, err);
-    ctx.P = await changePlayers(P => { for (const k of Object.keys(P)) if (old && P[k].team === old) P[k].team = name; P[uid] = { ...(P[uid] || {}), team: name, user: u.username || '' }; }, old ? 'Капитан: переименование' : 'Капитан: регистрация');
+    ctx.P = await changePlayers(P => { delete P['site:' + name]; for (const k of Object.keys(P)) if (old && P[k].team === old) P[k].team = name; P[uid] = { ...(P[uid] || {}), team: name, user: u.username || '' }; }, old ? 'Капитан: переименование' : 'Капитан: регистрация');
     log(old ? 'переименование' : 'регистрация', name);
     if (old) return send(chat, `Готово, теперь вы ${B(name)}.`, keyboard(u));
     await send(chat, `✅ Команда ${B(name)} зарегистрирована!\nКогда будет жеребьёвка и ваш матч, я напишу.\n\nВ команде два человека: пригласите напарника, он тоже будет получать оповещения.`, inline([[{ text: '➕ Добавить напарника', callback_data: 'invite' }]]));
@@ -639,6 +649,15 @@ export function createBot(env) {
     if (d === 'reg') { const err = await commit(ctx, st => { st.regOpen = !st.regOpen; if (st.regOpen) st.drawn = false; }, 'Регистрация: переключение'); return send(chat, err || `Регистрация ${ctx.S.regOpen ? 'открыта' : 'закрыта'}.`, manageMenu(ctx.S, isOwner(u))); }
     if (d.startsWith('tb:')) { const err = await commit(ctx, st => { st.tables.n = Math.min(16, Math.max(1, st.tables.n + (d === 'tb:+' ? 1 : -1))); }, 'Количество столов'); return send(chat, err || `Столов: ${ctx.S.tables.n}.`, manageMenu(ctx.S, isOwner(u))); }
     if (d === 'stats') return send(chat, await statsText());
+    if (d === 'csv') {
+      const { csv, n } = await buildCsv();
+      const fd = new FormData();
+      fd.append('chat_id', String(chat));
+      fd.append('caption', `Команд: ${n}`);
+      fd.append('document', new Blob([csv], { type: 'text/csv' }), 'komandy.csv');
+      const j = await (await fetch(`https://api.telegram.org/bot${TOKEN}/sendDocument`, { method: 'POST', body: fd })).json();
+      return j.ok ? null : send(chat, 'Не получилось отправить файл, попробуйте ещё раз.');
+    }
     if (d === 'wipe?' && isOwner(u)) return send(chat, '🧹 Очистить турнир полностью?\nУдалятся все команды, результаты, столы, капитаны и статистика бота. Регистрация откроется заново. Название и число столов останутся.', inline([[{ text: '🧹 Да, очистить всё', callback_data: 'wipe!' }, { text: 'Нет', callback_data: 'noop' }]]));
     if (d === 'wipe!' && isOwner(u)) {
       let saved;
@@ -705,10 +724,20 @@ export function createBot(env) {
     if (op.type === 'login') return { status: 200, ok: true };
     const ctx = {};
     if (!['result', 'teams', 'add', 'tables', 'restore', 'rename', 'remove'].includes(op.type)) return { status: 400, error: 'Неизвестное действие' };
+    // Телефон из формы сайта: только в зашифрованный список капитанов, в публичный bracket.json он не попадает.
+    const phone = op.type === 'add' && op.phone ? normPhone(op.phone) : null;
+    if (op.type === 'add' && op.phone && !phone) return { status: 400, error: 'Не похоже на номер телефона' };
     const change = st => applyOp(st, op), message = st => opMessage(op, st);
     const err = await commit(ctx, change, message);
     if (err) return { status: 409, error: err };
-    return { status: 200, ok: true, state: ctx.S };
+    let warn;
+    if (op.type === 'add') {
+      const team = String(op.name).replace(/\s+/g, ' ').trim();
+      try {
+        await changePlayers(P => { delete P['site:' + team]; if (phone) P['site:' + team] = { team, user: '', phone }; }, 'Сайт: телефон команды');
+      } catch (e) { trackError('телефон с сайта', e); if (phone) warn = 'Команда добавлена, но телефон не сохранился.'; }
+    }
+    return { status: 200, ok: true, state: ctx.S, warn };
   }
 
   return {
