@@ -600,6 +600,7 @@ export function createBot(env) {
     log(old ? 'переименование' : 'регистрация', name);
     if (old) return send(chat, `Готово, теперь вы ${B(name)}.`, keyboard(u));
     await send(chat, `✅ Команда ${B(name)} зарегистрирована!\nКогда будет жеребьёвка и ваш матч, я напишу.\n\nВ команде два человека: пригласите напарника, он тоже будет получать оповещения.`, inline([[{ text: '➕ Добавить напарника', callback_data: 'invite' }]]));
+    await send(chat, '💰 Участие: <b>2500 ₽</b> с команды.\nПереведите по номеру <code>89998440608</code>\nСбер, Т-Банк или Озон Банк.');
     return askPhone(chat);
   }
 
